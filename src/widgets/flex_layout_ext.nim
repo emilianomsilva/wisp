@@ -1,0 +1,311 @@
+## Parity layout branches extracted from flex_layout.nim (Phase 2/21) to keep
+## every file under the 350-line soft cap. Layer 2.5 (widgets): pure only.
+## Baseline alignment (`caaBaseline` / `wkBaseline`) uses ADR-016
+## `TextMetricsMeasurer` when supplied and EM proportions otherwise; `wkBaseline`
+## applies its padding consistently with `baselineOf`. `wkFittedBox` scaling by
+## `BoxFit` is a draw-time concern, layout keeps the child's natural size.
+## Leaf natural sizing is shared with flex_leaf via flex_leaf_sizing (CL-01).
+
+import std/tables
+import contracts/[geometry, i18n_types, nodes]
+import core/i18n
+import ./[constraints, flex_leaf, flex_leaf_sizing, widget_types]
+
+type
+  LayoutRelFn* = proc (w: Widget; path: string; c: BoxConstraints;
+                      measure: TextMeasurer; store: I18nStore;
+                      bakedScreens: Table[string, ScreenIR]): LaidOutNode {.raises.}
+  LayoutFlexFn* = proc (w: Widget; path: string; outerC: BoxConstraints;
+                        isRow: bool; measure: TextMeasurer; store: I18nStore;
+                        bakedScreens: Table[string, ScreenIR]): LaidOutNode {.raises.}
+
+proc intrinsicSize(w: Widget; measure: TextMeasurer; store: I18nStore): Size
+
+proc firstVisibleChild(w: Widget): int =
+  result = -1
+  for i in 0 .. w.children.high:
+    if w.children[i].visible:
+      result = i
+      break
+
+proc childExtents(w: Widget; measure: TextMeasurer; store: I18nStore):
+    tuple[sumW, sumH, maxW, maxH: float32; cnt: int32] {.raises.} =
+  result = (sumW: 0.0'f32, sumH: 0.0'f32, maxW: 0.0'f32, maxH: 0.0'f32, cnt: 0'i32)
+  for ch in w.children:
+    if ch.visible:
+      let cs = intrinsicSize(ch, measure, store)
+      result.sumW += cs.w; result.sumH += cs.h
+      result.maxW = max(result.maxW, cs.w); result.maxH = max(result.maxH, cs.h)
+      inc result.cnt
+
+proc singleChildSize(w: Widget; measure: TextMeasurer; store: I18nStore): Size {.raises.} =
+  let idx = firstVisibleChild(w)
+  if idx >= 0: intrinsicSize(w.children[idx], measure, store) else: Size()
+
+proc gapsTotal(w: Widget; cnt: int32): float32 {.inline.} =
+  if cnt > 1'i32: w.gap * float32(cnt - 1'i32) else: 0.0'f32
+
+proc intrinsicSize(w: Widget; measure: TextMeasurer; store: I18nStore): Size {.raises.} =
+  ## Natural (unconstrained) size mirroring `flex_leaf` formulas per kind;
+  ## containers combine visible-child intrinsics (row: sum widths + gaps;
+  ## column: sum heights + gaps; stack/wrap: max child; padding/container:
+  ## child + padding). Unknown-by-construction kinds yield `Size()`.
+  if not w.visible: return Size()
+  let wPadH = w.padding.left + w.padding.right
+  let wPadV = w.padding.top + w.padding.bottom
+  case w.kind
+  of wkDivider, wkText, wkButton, wkTextInput, wkCheckbox,
+     wkBakedView, wkCustomViewport, wkScene2D, wkScene3D, wkTable,
+     wkTextArea, wkRichText, wkRadio, wkSelect, wkSlider, wkListView,
+     wkGridView, wkPageView, wkSwitch, wkChip, wkProgress, wkAvatar,
+     wkBadge, wkDatePicker, wkTimePicker, wkSelectableText, wkTextField,
+     wkImage, wkIcon, wkDocument, wkTerminal:
+    return leafNaturalSize(w, measure, store)
+  of wkRow:
+    let ex = childExtents(w, measure, store)
+    return Size(w: ex.sumW + gapsTotal(w, ex.cnt) + wPadH, h: ex.maxH + wPadV)
+  of wkTabBar:
+    if w.tabStyle == tgSegmented:
+      let ex = childExtents(w, measure, store)
+      return Size(w: ex.sumW + gapsTotal(w, ex.cnt) + wPadH, h: ex.maxH + wPadV)
+    return singleChildSize(w, measure, store)
+  of wkColumn, wkStepper:
+    let ex = childExtents(w, measure, store)
+    return Size(w: ex.maxW + wPadH, h: ex.sumH + gapsTotal(w, ex.cnt) + wPadV)
+  of wkStack, wkWrap:
+    let ex = childExtents(w, measure, store)
+    return Size(w: ex.maxW + wPadH, h: ex.maxH + wPadV)
+  of wkPadding, wkContainer, wkAlign:
+    let cs = singleChildSize(w, measure, store)
+    return Size(w: cs.w + wPadH, h: cs.h + wPadV)
+  of wkSizedBox:
+    let cs = singleChildSize(w, measure, store)
+    return Size(w: if w.hasExplicitWidth(): w.fixedW else: cs.w,
+                h: if w.hasExplicitHeight(): w.fixedH else: cs.h)
+  of wkExpanded, wkFlexible:
+    return singleChildSize(w, measure, store)
+  of wkScaffold:
+    let ex = childExtents(w, measure, store)
+    return Size(w: ex.maxW + wPadH, h: ex.maxH + wPadV)
+  of wkConstrainedBox:
+    var cs = singleChildSize(w, measure, store)
+    if w.minW > 0.0'f32: cs.w = max(cs.w, w.minW)
+    if w.minH > 0.0'f32: cs.h = max(cs.h, w.minH)
+    if w.maxW > 0.0'f32: cs.w = min(cs.w, max(w.minW, w.maxW))
+    if w.maxH > 0.0'f32: cs.h = min(cs.h, max(w.minH, w.maxH))
+    if w.hasExplicitWidth(): cs.w = w.fixedW
+    if w.hasExplicitHeight(): cs.h = w.fixedH
+    return cs
+  of wkAspectRatio:
+    let cs = singleChildSize(w, measure, store)
+    let ar = if w.aspect > 0.0'f32: w.aspect else: 1.0'f32
+    if cs.w > 0.0'f32: return Size(w: cs.w, h: cs.w / ar)
+    if cs.h > 0.0'f32: return Size(w: cs.h * ar, h: cs.h)
+    return cs
+  of wkOffstage:
+    if w.offstage: return Size()
+    return singleChildSize(w, measure, store)
+  of wkPositioned, wkOverflowBox, wkIntrinsicWidth, wkIntrinsicHeight, wkBaseline,
+     wkFittedBox, wkFractionallySized, wkSingleChildScroll, wkGestureDetector, wkAbsorbPointer,
+     wkIgnorePointer, wkMouseRegion, wkFocusScope, wkAnimatedBuilder, wkAnimatedContainer,
+     wkAnimatedSwitcher, wkNavigator, wkDialog, wkBottomSheet, wkPopupMenu,
+     wkTooltip, wkAppBar, wkTabView, wkListTile,
+     wkCard, wkExpansionTile, wkSemantics, wkSnapshot:
+    return singleChildSize(w, measure, store)
+
+proc intrinsicWidth*(w: Widget; measure: TextMeasurer; store: I18nStore): float32 {.raises.} =
+  ## Natural width of `w` under no constraints (see `intrinsicSize`), >= 0.
+  max(0.0'f32, intrinsicSize(w, measure, store).w)
+
+proc intrinsicHeight*(w: Widget; measure: TextMeasurer; store: I18nStore): float32 {.raises.} =
+  ## Natural height of `w` under no constraints (see `intrinsicSize`), >= 0.
+  max(0.0'f32, intrinsicSize(w, measure, store).h)
+
+proc layoutParityKind*(w: Widget; path: string; aid: string; ec: BoxConstraints;
+                       measure: TextMeasurer; store: I18nStore;
+                       bakedScreens: Table[string, ScreenIR];
+                       recurse: LayoutRelFn; flexFn: LayoutFlexFn): tuple[handled: bool, node: LaidOutNode] {.raises.} =
+  ## Handles parity-extension kinds; returns handled=false for core kinds.
+  result = (handled: false, node: LaidOutNode(autoId: "", widget: w, rect: Rect(), children: @[]))
+  case w.kind
+  of wkConstrainedBox:
+    var cc = ec
+    if w.minW > 0.0'f32: cc.minW = max(cc.minW, w.minW)
+    if w.maxW > 0.0'f32: cc.maxW = min(cc.maxW, w.maxW)
+    if cc.maxW < cc.minW: cc.maxW = cc.minW
+    if w.minH > 0.0'f32: cc.minH = max(cc.minH, w.minH)
+    if w.maxH > 0.0'f32: cc.maxH = min(cc.maxH, w.maxH)
+    if cc.maxH < cc.minH: cc.maxH = cc.minH
+    if w.hasExplicitWidth(): cc.maxW = min(cc.maxW, w.fixedW); cc.minW = min(cc.minW, cc.maxW)
+    if w.hasExplicitHeight(): cc.maxH = min(cc.maxH, w.fixedH); cc.minH = min(cc.minH, cc.maxH)
+    if w.children.len > 0 and w.children[0].visible:
+      var ch = recurse(w.children[0], path & "_0", cc, measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    let sz = constrain(ec, Size(w: cc.minW, h: cc.minH))
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkAspectRatio:
+    let ar = if w.aspect > 0.0'f32: w.aspect else: 1.0'f32
+    var szW = if ec.isBoundedW(): ec.maxW elif ec.isBoundedH(): ec.maxH * ar else: 160.0'f32
+    var szH = szW / ar
+    if ec.isBoundedH() and szH > ec.maxH:
+      szH = ec.maxH; szW = szH * ar
+    let sz = constrain(ec, Size(w: szW, h: szH))
+    if w.children.len > 0 and w.children[0].visible:
+      var ch = recurse(w.children[0], path & "_0", tight(sz.w, sz.h), measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkFractionallySized:
+    var cc = ec
+    if w.fracW >= 0.0'f32 and ec.isBoundedW():
+      let tw2 = clamp(ec.maxW * w.fracW, ec.minW, ec.maxW); cc.minW = tw2; cc.maxW = tw2
+    if w.fracH >= 0.0'f32 and ec.isBoundedH():
+      let th2 = clamp(ec.maxH * w.fracH, ec.minH, ec.maxH); cc.minH = th2; cc.maxH = th2
+    if w.children.len > 0 and w.children[0].visible:
+      var ch = recurse(w.children[0], path & "_0", cc, measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: ch.rect.w, h: ch.rect.h), children: @[ch]))
+    let sz = constrain(ec, Size(w: cc.minW, h: cc.minH))
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkPositioned:
+    var cc = ec
+    if w.posL >= 0.0'f32 and w.posR >= 0.0'f32 and cc.isBoundedW():
+      let tw2 = max(0.0'f32, cc.maxW - w.posL - w.posR); cc.minW = tw2; cc.maxW = tw2
+    if w.posT >= 0.0'f32 and w.posB >= 0.0'f32 and cc.isBoundedH():
+      let th2 = max(0.0'f32, cc.maxH - w.posT - w.posB); cc.minH = th2; cc.maxH = th2
+    if w.children.len > 0 and w.children[0].visible:
+      var ch = recurse(w.children[0], path & "_0", cc, measure, store, bakedScreens)
+      ch.rect.x = if w.posL >= 0.0'f32: w.posL else: 0.0'f32
+      ch.rect.y = if w.posT >= 0.0'f32: w.posT else: 0.0'f32
+      let szC = constrain(ec, Size(w: ch.rect.w + ch.rect.x, h: ch.rect.h + ch.rect.y))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: szC.w, h: szC.h), children: @[ch]))
+    let sz = constrain(ec, Size())
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkIntrinsicWidth:
+    if w.children.len > 0 and w.children[0].visible:
+      let iw = intrinsicWidth(w.children[0], measure, store)
+      let tw2 = if ec.isBoundedW(): clamp(iw, ec.minW, max(ec.minW, ec.maxW)) else: iw
+      var ch = recurse(w.children[0], path & "_0", tightWidth(tw2, ec.maxH),
+                         measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    let sz = constrain(ec, Size())
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkIntrinsicHeight:
+    if w.children.len > 0 and w.children[0].visible:
+      let ih = intrinsicHeight(w.children[0], measure, store)
+      let th2 = if ec.isBoundedH(): clamp(ih, ec.minH, max(ec.minH, ec.maxH)) else: ih
+      var ch = recurse(w.children[0], path & "_0", tightHeight(ec.maxW, th2),
+                         measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    let sz = constrain(ec, Size())
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkOverflowBox:
+    if w.children.len > 0 and w.children[0].visible:
+      let childC = loose(if w.maxW > 0.0'f32: w.maxW else: Unbounded,
+                         if w.maxH > 0.0'f32: w.maxH else: Unbounded)
+      var ch = recurse(w.children[0], path & "_0", childC, measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    let sz = constrain(ec, Size())
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkBaseline:
+    # Baseline-aligned wrapper: applies padding to the child (matching baselineOf).
+    if w.children.len > 0 and w.children[0].visible:
+      var ch = recurse(w.children[0], path & "_0", loose(Unbounded, Unbounded),
+                         measure, store, bakedScreens)
+      ch.rect.x = w.padding.left; ch.rect.y = w.padding.top
+      let sz = constrain(ec, Size(w: ch.rect.w + w.padding.left + w.padding.right,
+                                  h: ch.rect.h + w.padding.top + w.padding.bottom))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    let sz = constrain(ec, Size(w: w.padding.left + w.padding.right,
+                                h: w.padding.top + w.padding.bottom))
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkOffstage:
+    if w.offstage:
+      let sz = constrain(ec, Size(w: ec.minW, h: ec.minH))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+    if w.children.len > 0 and w.children[0].visible:
+      var ch = recurse(w.children[0], path & "_0", ec, measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: ch.rect.w, h: ch.rect.h), children: @[ch]))
+    let sz = constrain(ec, Size())
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h)))
+  of wkFittedBox:
+    # Layout only: child at natural size, own size = constrain(ec, child).
+    # BoxFit scaling (`w.fit`) is applied at draw time, not in layout.
+    if w.children.len > 0 and w.children[0].visible:
+      var ch = recurse(w.children[0], path & "_0", loose(Unbounded, Unbounded),
+                         measure, store, bakedScreens)
+      ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+      let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
+      return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    return (true, layoutLeaf(w, path, aid, ec, measure, store, bakedScreens))
+  of wkNavigator:
+    var outCh: seq[LaidOutNode] = @[]; var maxW = 0.0'f32; var maxH = 0.0'f32
+    for i, ch in w.children:
+      if ch.visible:
+        var lc = recurse(ch, path & "_" & $i, ec, measure, store, bakedScreens)
+        lc.rect.x = 0.0'f32; lc.rect.y = 0.0'f32
+        maxW = max(maxW, lc.rect.w); maxH = max(maxH, lc.rect.h); outCh.add(lc)
+    let sz = constrain(ec, Size(w: maxW, h: maxH))
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: outCh))
+  of wkSingleChildScroll, wkGestureDetector, wkAbsorbPointer,
+     wkIgnorePointer, wkMouseRegion, wkFocusScope, wkAnimatedBuilder,
+     wkAnimatedContainer, wkAnimatedSwitcher,
+     wkDialog, wkBottomSheet, wkPopupMenu, wkTooltip, wkAppBar,
+     wkTabView, wkListTile,
+     wkCard, wkSemantics, wkSnapshot, wkDatePicker, wkTextField,
+     wkTimePicker, wkPageView:
+    if w.children.len > 0:
+      var firstVis = -1
+      for i in 0 .. w.children.high:
+        if w.children[i].visible: firstVis = i; break
+      if firstVis >= 0:
+        var ch = recurse(w.children[firstVis], path & "_" & $firstVis, ec,
+                           measure, store, bakedScreens)
+        ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+        let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
+        return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    return (true, layoutLeaf(w, path, aid, ec, measure, store, bakedScreens))
+  of wkExpansionTile:
+    var outCh: seq[LaidOutNode] = @[]; var maxW = 0.0'f32; var totH = 0.0'f32
+    for i, ch in w.children:
+      if ch.visible and (i == 0 or w.expandedInit):
+        var lc = recurse(ch, path & "_" & $i, ec, measure, store, bakedScreens)
+        lc.rect.x = 0.0'f32; lc.rect.y = totH
+        maxW = max(maxW, lc.rect.w); totH += lc.rect.h; outCh.add(lc)
+    let sz = constrain(ec, Size(w: maxW, h: totH))
+    return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: outCh))
+  of wkTabBar:
+    if w.tabStyle == tgSegmented:
+      var seg = w; seg.kind = wkRow
+      return (true, flexFn(seg, path, ec, true, measure, store, bakedScreens))
+    if w.children.len > 0:
+      var firstVis = -1
+      for i in 0 .. w.children.high:
+        if w.children[i].visible: firstVis = i; break
+      if firstVis >= 0:
+        var ch = recurse(w.children[firstVis], path & "_" & $firstVis, ec,
+                         measure, store, bakedScreens)
+        ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
+        let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
+        return (true, LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch]))
+    return (true, layoutLeaf(w, path, aid, ec, measure, store, bakedScreens))
+  of wkStepper:
+    var stp = w; stp.kind = wkColumn
+    return (true, flexFn(stp, path, ec, false, measure, store, bakedScreens))
+  of wkDivider, wkText, wkButton, wkTextInput, wkCheckbox, wkBakedView,
+     wkCustomViewport, wkScene2D, wkScene3D, wkTable, wkTextArea, wkRichText, wkRadio,
+     wkSelect, wkSlider, wkDocument, wkTerminal, wkSwitch, wkProgress, wkSelectableText,
+     wkImage, wkAvatar, wkBadge, wkChip, wkListView, wkGridView, wkIcon, wkRow,
+     wkColumn, wkWrap, wkScaffold, wkExpanded, wkFlexible, wkPadding, wkContainer,
+     wkAlign, wkSizedBox, wkStack:
+    discard
+  result.handled = false

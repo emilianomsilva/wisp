@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wisp.dev/schemas/i18n-catalog/v1.0.0",
+  "title": "wisp Runtime Locale Catalog v1.0.0",
+  "description": "Runtime localization catalog stored in locales/<bcp47>.json and resolved by src/core/i18n across all wisp targets.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "locale",
+    "displayName",
+    "direction",
+    "messages"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0.0"
+    },
+    "locale": {
+      "type": "string",
+      "pattern": "^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|[0-9]{3}))?$",
+      "description": "Canonical BCP 47 language tag (e.g., en-US, pt-BR, de-DE, ar-SA, zh-Hans-CN)."
+    },
+    "displayName": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Human-readable native language name shown in language switchers."
+    },
+    "direction": {
+      "type": "string",
+      "enum": ["ltr", "rtl"],
+      "description": "Base writing direction of this locale."
+    },
+    "messages": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9_.-]+$"
+      },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Simple message template with optional {param} placeholders and {{escaped}} braces."
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["other"],
+            "properties": {
+              "zero": { "type": "string" },
+              "one": { "type": "string" },
+              "two": { "type": "string" },
+              "few": { "type": "string" },
+              "many": { "type": "string" },
+              "other": { "type": "string" }
+            },
+            "description": "CLDR pluralized message table supporting zero, one, two, few, many, other."
+          }
+        ]
+      }
+    }
+  }
+}

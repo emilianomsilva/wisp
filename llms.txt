@@ -1,0 +1,31 @@
+# wisp
+
+> Native compiled GUI library for Nimony (Nim 3) 6.0.0+. Retained JSON widget schema for external repo integration.
+
+## Package Info
+- Name: `wisp` (`wisp.nimble`, v0.6.0)
+- Compiler: `nimony >= 6.0.0` (safety profile in `nimony.args`: `--mm:yrc`, `--boundchecks:on`)
+- Paths: `nimony.paths`
+
+## Structure
+- `src/wisp.nim` — public umbrella (`contracts` + `core` + `widgets`)
+- `src/contracts/` — pure value types matching `spec/*.json`
+- `src/core/` — headless engine (layout, text, UTF-8, i18n, draw builder, `ir_loader*.nim`)
+- `src/widgets/` — declarative widgets, reconciler, theme, catalog, `ir_hydrate.nim`
+- `src/backends/` — OpenGL, Vulkan, software renderer, Wayland/X11/SDL2/Win32/Cocoa, fonts, PTY, a11y
+- `src/app/` — desktop demo apps
+- `pkgs/wisp-lucide-icons/` — optional 60-icon Lucide companion pack
+- `spec/` — JSON schemas & conformance suites
+- `include/wisp_abi.h` — portable C11 ABI v2 header
+
+## Documentation
+- `docs/ARCHITECTURE.md`
+- `docs/WIDGETS.md`
+- `docs/JSON_SCHEMA.md`
+- `docs/BACKENDS.md`
+- `docs/TESTING.md`
+
+## Commands
+- `nimony check --fullCheck src/wisp.nim`
+- `nimony check --fullCheck src/backends/render_backend.nim`
+- `nimony c -r tests/test_package_umbrella.nim`

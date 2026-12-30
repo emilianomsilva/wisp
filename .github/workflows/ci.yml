@@ -1,0 +1,22 @@
+name: CI (wisp / Nimony 6.0.0+)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  nimony-check:
+    name: Nimony check & umbrella smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Nimony toolchain
+        run: nimony --version
+      - name: Check public umbrella (contracts + core + widgets)
+        run: nimony check --fullCheck src/wisp.nim
+      - name: Check render backend layer
+        run: nimony check --fullCheck src/backends/render_backend.nim
+      - name: Run headless umbrella smoke test
+        run: nimony c -r tests/test_package_umbrella.nim

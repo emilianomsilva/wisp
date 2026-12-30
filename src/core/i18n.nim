@@ -1,0 +1,329 @@
+## Pure runtime i18n catalog loader, 5-step fallback lookup, single-pass
+## {param} interpolation, pluralization, and UTF-8-safe overflow fitting.
+## Specification: docs/07_I18N_AND_L10N_SPEC.md.
+
+import std/[json, math, strutils, tables, unicode]
+import contracts/[i18n_types, nodes, style]
+import ./text_utf8
+
+type
+  I18nStore* = object
+    catalogs*: Table[string, LocaleCatalog]
+    activeLocale*: string
+    fallbackLocale*: string
+
+func parseDirection(s: string): LayoutDirection {.raises.} =
+  case s
+  of "ltr": ldLtr
+  of "rtl": ldRtl
+  else: raise ValueError
+
+proc getField(n: JsonNode; key: string): JsonNode =
+  ## Returns the value associated with `key` in a JObject, or a null JsonNode.
+  var t = parseJson("null")
+  result = t.root
+  if kind(n) != JObject:
+    return
+  for (k, v) in pairs(n):
+    if k == key:
+      result = v
+      return
+
+proc hasField(n: JsonNode; key: string): bool =
+  kind(getField(n, key)) != JNull
+
+proc parseLocaleCatalogJson*(root: JsonNode): LocaleCatalog {.raises.} =
+  ## Parses a pre-parsed locale catalog JSON object into a LocaleCatalog.
+  if kind(root) != JObject:
+    raise ValueError
+  let ver = getStr(getField(root, "schemaVersion"))
+  if ver != I18nSchemaVersion:
+    raise ValueError
+  var msgs = initTable[string, Message]()
+  let msgObj = getField(root, "messages")
+  if kind(msgObj) != JObject:
+    raise ValueError
+  for (key, val) in pairs(msgObj):
+    if kind(val) == JString:
+      msgs[key] = Message(kind: mkText, text: getStr(val))
+    elif kind(val) == JObject:
+      let hasZ = hasField(val, "zero")
+      let hasO = hasField(val, "one")
+      let hasT = hasField(val, "two")
+      let hasF = hasField(val, "few")
+      let hasM = hasField(val, "many")
+      msgs[key] = Message(
+        kind: mkPlural,
+        zero: if hasZ: getStr(getField(val, "zero")) else: "",
+        one: if hasO: getStr(getField(val, "one")) else: "",
+        two: if hasT: getStr(getField(val, "two")) else: "",
+        few: if hasF: getStr(getField(val, "few")) else: "",
+        many: if hasM: getStr(getField(val, "many")) else: "",
+        other: getStr(getField(val, "other")),
+        hasZero: hasZ, hasOne: hasO, hasTwo: hasT, hasFew: hasF, hasMany: hasM
+      )
+    else:
+      raise ValueError
+  result = LocaleCatalog(
+    schemaVersion: ver,
+    locale: getStr(getField(root, "locale")),
+    displayName: getStr(getField(root, "displayName")),
+    direction: parseDirection(getStr(getField(root, "direction"))),
+    messages: msgs
+  )
+
+proc parseLocaleCatalog*(jsonStr: string): LocaleCatalog {.raises.} =
+  ## Parses a locales/<bcp47>.json string into a LocaleCatalog.
+  var t = parseJson(jsonStr)
+  result = parseLocaleCatalogJson(t.root)
+
+proc initI18nStore*(fallbackLocale = "en-US"; activeLocale = "en-US"): I18nStore =
+  result = I18nStore(
+    catalogs: initTable[string, LocaleCatalog](),
+    activeLocale: activeLocale,
+    fallbackLocale: fallbackLocale
+  )
+
+proc registerCatalog*(store: var I18nStore; cat: LocaleCatalog) =
+  store.catalogs[cat.locale] = cat
+
+func findParam(params: openArray[(string, string)]; key: string): tuple[found: bool, val: string] =
+  for pair in params:
+    if pair[0] == key:
+      return (true, pair[1])
+  result = (false, "")
+
+func interpolate*(tmpl: string; params: openArray[(string, string)]): string =
+  ## Single-pass {param} substitution with {{ and }} literal brace escaping.
+  var outStr = newStringOfCap(tmpl.len)
+  var i: Natural = 0
+  while i < tmpl.len:
+    let ch = tmpl[int(i)]
+    if ch == '{':
+      if i + 1 < tmpl.len and tmpl[int(i) + 1] == '{':
+        outStr.add('{')
+        i += 2
+        continue
+      let endIdx = tmpl.find('}', i + 1)
+      if endIdx >= 0:
+        let key = tmpl[int(i) + 1 ..< endIdx]
+        let (ok, val) = findParam(params, key)
+        if ok:
+          outStr.add(val)
+        else:
+          outStr.add(tmpl[int(i) .. endIdx])
+        i = endIdx + 1
+        continue
+    elif ch == '}':
+      if i + 1 < tmpl.len and tmpl[int(i) + 1] == '}':
+        outStr.add('}')
+        i += 2
+        continue
+    outStr.add(ch)
+    inc i
+  result = outStr
+
+proc lookupMessageWithLocale*(store: I18nStore; key: string):
+    tuple[found: bool, locale: string, msg: Message] {.raises.} =
+  ## Looks up key along activeLocale BCP47 subtag chain -> fallbackLocale.
+  var tag = store.activeLocale
+  while tag.len > 0:
+    if tag in store.catalogs:
+      let cat = store.catalogs[tag]
+      if key in cat.messages:
+        return (true, tag, cat.messages[key])
+    let dash = tag.rfind('-')
+    if dash > 0:
+      tag = tag[0 ..< dash]
+    else:
+      break
+  if store.fallbackLocale.len > 0 and store.fallbackLocale in store.catalogs:
+    let cat = store.catalogs[store.fallbackLocale]
+    if key in cat.messages:
+      return (true, store.fallbackLocale, cat.messages[key])
+  result = (false, "", Message(kind: mkText, text: ""))
+
+proc lookupMessage*(store: I18nStore; key: string): tuple[found: bool, msg: Message] {.raises.} =
+  ## Looks up key along activeLocale -> baseLang -> fallbackLocale.
+  let res = lookupMessageWithLocale(store, key)
+  result = (res.found, res.msg)
+
+proc resolveText*(store: I18nStore; key: string;
+                  params: openArray[(string, string)] = [];
+                  htmlFallback = ""): string {.raises.} =
+  ## Resolves a message key using the 5-step fallback chain and interpolates params.
+  let (found, msg) = lookupMessage(store, key)
+  var tmpl = ""
+  if found:
+    case msg.kind
+    of mkText: tmpl = msg.text
+    of mkPlural: tmpl = msg.other
+  elif htmlFallback.len > 0:
+    tmpl = htmlFallback
+  else:
+    tmpl = key
+  result = interpolate(tmpl, params)
+
+func cldrPluralCategory*(locale: string; count: int32): string =
+  ## Returns CLDR cardinal category ("zero","one","two","few","many","other") for count.
+  let n = abs(count)
+  let dash = locale.find('-')
+  let lang = (if dash > 0: locale[0 ..< dash] else: locale).toLowerAscii()
+  if lang == "ar":
+    if n == 0'i32: return "zero"
+    elif n == 1'i32: return "one"
+    elif n == 2'i32: return "two"
+    let mod100 = n mod 100'i32
+    if mod100 >= 3'i32 and mod100 <= 10'i32: return "few"
+    elif mod100 >= 11'i32 and mod100 <= 99'i32: return "many"
+    return "other"
+  elif lang in ["ru", "uk", "sr", "hr"]:
+    let mod10 = n mod 10'i32
+    let mod100 = n mod 100'i32
+    if mod10 == 1'i32 and mod100 != 11'i32: return "one"
+    elif mod10 >= 2'i32 and mod10 <= 4'i32 and (mod100 < 12'i32 or mod100 > 14'i32): return "few"
+    return "many"
+  elif lang == "pl":
+    if n == 1'i32: return "one"
+    let mod10 = n mod 10'i32
+    let mod100 = n mod 100'i32
+    if mod10 >= 2'i32 and mod10 <= 4'i32 and (mod100 < 12'i32 or mod100 > 14'i32): return "few"
+    return "many"
+  elif lang in ["cs", "sk"]:
+    if n == 1'i32: return "one"
+    elif n >= 2'i32 and n <= 4'i32: return "few"
+    return "other"
+  elif lang in ["ja", "zh", "ko", "vi", "th", "id", "ms"]:
+    return "other"
+  elif lang in ["pt", "fr"]:
+    return if n <= 1'i32: "one" else: "other"
+  result = if n == 1'i32: "one" else: "other"
+
+proc resolvePlural*(store: I18nStore; key: string; count: int32;
+                    params: openArray[(string, string)] = [];
+                    htmlFallback = ""): string {.raises.} =
+  ## Resolves a CLDR pluralized message entry and injects {count}.
+  let (found, foundLocale, msg) = lookupMessageWithLocale(store, key)
+  var tmpl = ""
+  if found:
+    case msg.kind
+    of mkText:
+      tmpl = msg.text
+    of mkPlural:
+      let cat = cldrPluralCategory(foundLocale, count)
+      if count == 0'i32 and msg.hasZero:
+        tmpl = msg.zero
+      elif cat == "zero" and msg.hasZero:
+        tmpl = msg.zero
+      elif cat == "one" and msg.hasOne:
+        tmpl = msg.one
+      elif cat == "two" and msg.hasTwo:
+        tmpl = msg.two
+      elif cat == "few" and msg.hasFew:
+        tmpl = msg.few
+      elif cat == "many" and msg.hasMany:
+        tmpl = msg.many
+      elif abs(count) == 1'i32 and msg.hasOne:
+        tmpl = msg.one
+      else:
+        tmpl = msg.other
+  elif htmlFallback.len > 0:
+    tmpl = htmlFallback
+  else:
+    tmpl = key
+
+  var merged = newSeqOfCap[(string, string)](params.len + 1)
+  var hasCount = false
+  for p in params:
+    if p[0] == "count":
+      hasCount = true
+    merged.add(p)
+  if not hasCount:
+    merged.add(("count", $count))
+  result = interpolate(tmpl, merged)
+
+proc applyLocale*(screen: var ScreenIR; store: I18nStore) {.raises.} =
+  ## Updates displayText and displayPlaceholder on every node for activeLocale.
+  for i in 0 .. screen.nodes.high:
+    if screen.nodes[i].i18nKey.len > 0:
+      screen.nodes[i].displayText = resolveText(
+        store, screen.nodes[i].i18nKey, [], screen.nodes[i].text
+      )
+    else:
+      screen.nodes[i].displayText = screen.nodes[i].text
+    if screen.nodes[i].placeholderI18nKey.len > 0:
+      screen.nodes[i].displayPlaceholder = resolveText(
+        store, screen.nodes[i].placeholderI18nKey, [], screen.nodes[i].placeholder
+      )
+    else:
+      screen.nodes[i].displayPlaceholder = screen.nodes[i].placeholder
+
+proc measureTextWithSpacing*(text: string; fontSize: float32; fontWeight: int32;
+                               letterSpacing: float32; measure: TextMeasurer;
+                               mono = false): float32 =
+  if text.len == 0:
+    return 0.0'f32
+  result = measure(text, fontSize, fontWeight, mono)
+  if letterSpacing != 0.0'f32:
+    let gaps = max(0, text.runeLen - 1)
+    result += float32(gaps) * letterSpacing
+
+proc fitEllipsis(text: string; maxWidth, fontSize: float32; fontWeight: int32;
+                 measure: TextMeasurer; letterSpacing = 0.0'f32; mono = false):
+                 tuple[fittedText: string, fittedFontSize: float32, needsClip: bool] =
+  ## Sub-pixel fit tolerance: intrinsic sizing computes rect = textW +
+  ## padding, and the fit check recomputes avail = rect - padding; float32
+  ## round-trip error (~1e-5..1e-3) can flip an exact fit into a spurious
+  ## ellipsis ("Danger" -> "Dang..."). 0.5px of overflow is invisible
+  ## (absorbed by element padding) and far below one glyph width.
+  let fitLimit = maxWidth + 0.5'f32
+  if maxWidth <= 0.0'f32:
+    return ("", fontSize, true)
+  if measureTextWithSpacing(text, fontSize, fontWeight, letterSpacing, measure, mono) <= fitLimit:
+    return (text, fontSize, false)
+  const dots = "..."
+  if measureTextWithSpacing(dots, fontSize, fontWeight, letterSpacing, measure, mono) > fitLimit:
+    return ("", fontSize, true)
+  var lo = 0'i32
+  var hi = int32(text.runeLen)
+  while lo < hi:
+    let mid = (lo + hi + 1'i32) div 2'i32
+    let candidate = runeSlice(text, 0'i32, mid) & dots
+    if measureTextWithSpacing(candidate, fontSize, fontWeight, letterSpacing, measure, mono) <= fitLimit:
+      lo = mid
+    else:
+      hi = mid - 1'i32
+  result = (runeSlice(text, 0'i32, lo) & dots, fontSize, false)
+
+proc fitTextToWidth*(text: string; maxWidth, fontSize: float32; fontWeight: int32;
+                     policy: OverflowPolicy; minFontSize: float32;
+                     measure: TextMeasurer; letterSpacing = 0.0'f32; mono = false):
+                     tuple[fittedText: string, fittedFontSize: float32, needsClip: bool] =
+  ## Enforces runtime text overflow policy safely on UTF-8 rune boundaries.
+  case policy
+  of opClip:
+    result = (text, fontSize, true)
+  of opEllipsis:
+    result = fitEllipsis(text, maxWidth, fontSize, fontWeight, measure, letterSpacing, mono)
+  of opShrinkToFit:
+    let floorSize = min(fontSize, minFontSize)
+    if measureTextWithSpacing(text, fontSize, fontWeight, letterSpacing, measure, mono) <= maxWidth:
+      result = (text, fontSize, false)
+    elif floorSize >= fontSize or
+         measureTextWithSpacing(text, floorSize, fontWeight, letterSpacing, measure, mono) > maxWidth:
+      result = fitEllipsis(text, maxWidth, floorSize, fontWeight, measure, letterSpacing, mono)
+    else:
+      ## Smallest descending 0.5px step (from fontSize down to floorSize) that fits.
+      let span = fontSize - floorSize
+      let totalSteps = max(1'i32, int32(ceil(span / 0.5'f32)))
+      var lo = 1'i32
+      var hi = totalSteps
+      while lo < hi:
+        let mid = (lo + hi) div 2
+        let sz = max(floorSize, fontSize - 0.5'f32 * float32(mid))
+        if measureTextWithSpacing(text, sz, fontWeight, letterSpacing, measure, mono) <= maxWidth:
+          hi = mid
+        else:
+          lo = mid + 1'i32
+      let fittedSize = max(floorSize, fontSize - 0.5'f32 * float32(lo))
+      result = (text, fittedSize, false)

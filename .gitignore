@@ -1,0 +1,47 @@
+# Build artifacts & Nim compiler caches
+build/
+bin/
+nimcache/
+nc_*/
+*.exe
+*.dll
+*.so
+*.dylib
+*.o
+*.a
+*.pdb
+*.ilk
+
+# Compiled Nim test & tool binaries (Linux/macOS extensionless outputs).
+# AUDIT IMP-01: pattern-based so new test suites are covered automatically;
+# the negations keep Nim sources (and only sources) tracked.
+/tests/test_*
+!/tests/*.nim
+/tests/suite_watchdog
+/tools/abi_stress
+/tools/audit/audit
+/tools/audit/drift_checks
+/tools/install_smoke
+/tools/so_smoke
+/tools/check_size
+/tools/golden_update
+/tools/wasm/serve
+/tools/wasm/wasm_build
+/tools/wasm/hash_pins
+/scripts/showcase
+/src/app/*_main
+/src/app/main
+
+# Local tooling / index caches
+.codegraph/
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Lucide companion package build outputs
+/pkgs/wisp-lucide-icons/tests/test_lucide
+/pkgs/wisp-lucide-icons/tools/import_lucide

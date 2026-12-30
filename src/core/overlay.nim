@@ -1,0 +1,296 @@
+## Pure z-layer overlay stack, focus trapping, Esc/outside dismissal, and tooltip controller.
+## Specification: docs/09_WEBVIEW_PARITY_VISION.md Phase 8 & spec/ir_schema_v2.json.
+
+import std/tables
+import contracts/[animation_types, events, nodes]
+import ./[animator, interaction]
+
+const
+  TooltipHoverDelaySec* = 0.35'f32
+
+type
+  OverlayState* = object
+    openIds*: seq[string]
+    prevFocusByOverlay*: Table[string, string]
+    hoverTriggerId*: string
+    hoverElapsed*: float32
+
+include ./overlay_queries_inc
+proc setFocus(input: var UiInputState; newId: string; events: var seq[UiEvent]) =
+  if input.focusedId == newId:
+    return
+  if input.focusedId.len > 0:
+    events.add(UiEvent(kind: evBlur, targetId: input.focusedId, rowIndex: NoRow))
+  input.focusedId = newId
+  if newId.len > 0:
+    events.add(UiEvent(kind: evFocus, targetId: newId, rowIndex: NoRow))
+    input.caretBlinkTimer = 0.0'f32
+    input.caretVisible = true
+
+proc openOverlay*(overlays: var OverlayState; nodes: openArray[InteractiveNode];
+                  id: string; input: var UiInputState; events: var seq[UiEvent]) =
+  let index = buildNodeIndex(nodes)
+  let idx = findNodeIndex(index, id)
+  if idx < 0 or nodes[idx].overlay.kind == okNone:
+    return
+  let existing = overlays.openIds.find(id)
+  if existing >= 0:
+    overlays.openIds.delete(existing)
+    overlays.openIds.add(id)
+    return
+  overlays.prevFocusByOverlay[id] = input.focusedId
+  overlays.openIds.add(id)
+  events.add(UiEvent(kind: evOverlayOpen, targetId: id, rowIndex: NoRow))
+  if nodes[idx].overlay.trapFocus:
+    var firstIdx = -1
+    for i in 0 .. nodes.high:
+      if isFocusableInOverlay(index, nodes, i, id):
+        if firstIdx < 0: firstIdx = i
+        if nodes[i].kind == nkTextInput:
+          firstIdx = i
+          break
+    if firstIdx >= 0:
+      setFocus(input, nodes[firstIdx].id, events)
+    elif input.focusedId.len > 0:
+      setFocus(input, "", events)
+
+func enclosingOverlayForNode(index: NodeIndex; nodes: openArray[InteractiveNode]; ovIdx: int): string =
+  if ovIdx < 0 or ovIdx >= nodes.len:
+    return ""
+  let pid =
+    if nodes[ovIdx].parentId.len > 0: nodes[ovIdx].parentId
+    else: nodes[ovIdx].parentClipId
+  if pid.len == 0:
+    return ""
+  let pIdx = findNodeIndex(index, pid)
+  if pIdx < 0:
+    return ""
+  result = rootOverlayForNode(index, nodes, pIdx)
+
+proc closeOverlay*(overlays: var OverlayState; nodes: openArray[InteractiveNode];
+                   id: string; input: var UiInputState; events: var seq[UiEvent]) =
+  let pos = overlays.openIds.find(id)
+  if pos < 0:
+    return
+  let index = buildNodeIndex(nodes)
+  var nestedIds: seq[string] = @[]
+  for otherId in overlays.openIds:
+    if otherId != id:
+      let oIdx = findNodeIndex(index, otherId)
+      if oIdx >= 0 and enclosingOverlayForNode(index, nodes, oIdx) == id:
+        nestedIds.add(otherId)
+  for childId in nestedIds:
+    closeOverlay(overlays, nodes, childId, input, events)
+  let curPos = overlays.openIds.find(id)
+  if curPos < 0:
+    return
+  overlays.openIds.delete(curPos)
+  events.add(UiEvent(kind: evOverlayClose, targetId: id, rowIndex: NoRow))
+
+  let focIdx = if input.focusedId.len > 0: findNodeIndex(index, input.focusedId) else: -1
+  let shouldRestore = (focIdx >= 0 and belongsToOverlay(index, nodes, focIdx, id)) or
+    (input.focusedId.len == 0 and id in overlays.prevFocusByOverlay)
+  if shouldRestore:
+    let prevId = if id in overlays.prevFocusByOverlay: overlays.prevFocusByOverlay.getOrDefault(id, "") else: ""
+    let pIdx = if prevId.len > 0: findNodeIndex(index, prevId) else: -1
+    if pIdx >= 0 and not nodes[pIdx].disabled and nodes[pIdx].visible:
+      setFocus(input, prevId, events)
+    else:
+      setFocus(input, "", events)
+  overlays.prevFocusByOverlay.del(id)
+
+  if input.activeId.len > 0:
+    let aIdx = findNodeIndex(index, input.activeId)
+    if aIdx >= 0 and belongsToOverlay(index, nodes, aIdx, id):
+      input.activeId = ""
+  if input.hoveredId.len > 0:
+    let hIdx = findNodeIndex(index, input.hoveredId)
+    if hIdx >= 0 and belongsToOverlay(index, nodes, hIdx, id):
+      events.add(UiEvent(kind: evMouseLeave, targetId: input.hoveredId, rowIndex: NoRow))
+      input.hoveredId = ""
+
+proc toggleOverlay*(overlays: var OverlayState; nodes: openArray[InteractiveNode];
+                    id: string; input: var UiInputState; events: var seq[UiEvent]) =
+  if overlays.isOverlayOpen(id):
+    closeOverlay(overlays, nodes, id, input, events)
+  else:
+    openOverlay(overlays, nodes, id, input, events)
+
+proc cycleFocusInTrap(nodes: openArray[InteractiveNode]; overlayId: string;
+                      shiftDown: bool; input: var UiInputState;
+                      events: var seq[UiEvent]): bool =
+  let index = buildNodeIndex(nodes)
+  var targets: seq[string] = @[]
+  var curPos = -1
+  for i in 0 .. nodes.high:
+    if isFocusableInOverlay(index, nodes, i, overlayId):
+      if nodes[i].id == input.focusedId:
+        curPos = targets.len
+      targets.add(nodes[i].id)
+  if targets.len == 0:
+    return true
+  let nextPos =
+    if curPos < 0: (if shiftDown: targets.high else: 0)
+    elif shiftDown: (curPos + targets.len - 1) mod targets.len
+    else: (curPos + 1) mod targets.len
+  setFocus(input, targets[nextPos], events)
+  result = true
+
+func isHitCandidate(n: InteractiveNode): bool {.inline.} =
+  if n.disabled or n.kind == nkPanel: return false
+  if n.kind == nkRichText:
+    for sp in n.spans:
+      if sp.href.len > 0: return true
+    return false
+  result = true
+
+proc isMotionClipVisible(screen: ScreenIR; animator: AnimatorState; input: UiInputState;
+                         nodeIdx: int; px, py: float32; index: NodeIndex): bool =
+  var cIdx = clipNodeIndex(index, screen.nodes, nodeIdx)
+  if cIdx < 0 and screen.nodes[nodeIdx].parentClipId.len > 0: return false
+  var steps = 0
+  while cIdx >= 0 and steps <= screen.nodes.len:
+    let cm = resolveNodeMotion(animator, screen, cIdx, input, index)
+    if not cm.visible or not rectContains(cm.rect, px, py): return false
+    let nextIdx = clipNodeIndex(index, screen.nodes, cIdx)
+    if nextIdx < 0 and screen.nodes[cIdx].parentClipId.len > 0: return false
+    cIdx = nextIdx
+    inc steps
+  result = cIdx < 0
+
+var overlayRootsScratch {.threadvar.}: seq[string]
+
+proc hitTestWithOverlaysIndexed(screen: ScreenIR; overlays: OverlayState;
+                                animator: AnimatorState; input: UiInputState;
+                                px, py: float32; index: NodeIndex): string =
+  overlayRootsScratch.setLen(screen.nodes.len)
+  let roots = addr overlayRootsScratch
+  for i in 0 .. screen.nodes.high:
+    roots[][i] = rootOverlayForNode(index, screen.nodes, i)
+  ## Reverse Z-order hit-testing across active overlay layers first, blocking background behind modals.
+  for oIdx in countdown(overlays.openIds.high, 0):
+    let ovId = overlays.openIds[oIdx]
+    let ovNodeIdx = findNodeIndex(index, ovId)
+    if ovNodeIdx < 0: continue
+    for i in countdown(screen.nodes.high, 0):
+      let n = screen.nodes[i]
+      if not isHitCandidate(n) or roots[][i] != ovId:
+        continue
+      if not isAncestorTreeVisible(index, screen.nodes, i): continue
+      let rm = resolveNodeMotion(animator, screen, i, input, index)
+      if not rm.visible or not rectContains(rm.rect, px, py):
+        continue
+      if not isMotionClipVisible(screen, animator, input, i, px, py, index): continue
+      return n.id
+    if screen.nodes[ovNodeIdx].overlay.kind in {okModal, okDrawer, okPopover}:
+      return ""
+
+  for i in countdown(screen.nodes.high, 0):
+    let n = screen.nodes[i]
+    if not isHitCandidate(n) or roots[][i].len > 0:
+      continue
+    if not isAncestorTreeVisible(index, screen.nodes, i): continue
+    let rm = resolveNodeMotion(animator, screen, i, input, index)
+    if not rm.visible or not rectContains(rm.rect, px, py):
+      continue
+    if not isMotionClipVisible(screen, animator, input, i, px, py, index): continue
+    return n.id
+  result = ""
+
+proc hitTestWithOverlays*(screen: ScreenIR; overlays: OverlayState;
+                          animator: AnimatorState; input: UiInputState;
+                          px, py: float32): string =
+  hitTestWithOverlaysIndexed(screen, overlays, animator, input, px, py,
+                             buildNodeIndex(screen.nodes))
+
+proc updateTooltips(screen: ScreenIR; overlays: var OverlayState;
+                    input: var UiInputState; dt: float32; events: var seq[UiEvent]) =
+  if input.hoveredId != overlays.hoverTriggerId:
+    overlays.hoverTriggerId = input.hoveredId
+    overlays.hoverElapsed = 0.0'f32
+  elif overlays.hoverTriggerId.len > 0:
+    overlays.hoverElapsed += dt
+
+  for n in screen.nodes:
+    if n.overlay.kind != okTooltip or n.overlay.triggerId.len == 0:
+      continue
+    let onTrigger = input.hoveredId == n.overlay.triggerId
+    let onTooltip = input.hoveredId == n.id
+    if onTrigger and overlays.hoverElapsed >= TooltipHoverDelaySec and not overlays.isOverlayOpen(n.id):
+      openOverlay(overlays, screen.nodes, n.id, input, events)
+    elif not onTrigger and not onTooltip and overlays.isOverlayOpen(n.id):
+      closeOverlay(overlays, screen.nodes, n.id, input, events)
+
+func hasPendingTooltip*(screen: ScreenIR; overlays: OverlayState): bool =
+  if overlays.hoverTriggerId.len == 0 or overlays.hoverElapsed >= TooltipHoverDelaySec:
+    return false
+  for n in screen.nodes:
+    if n.overlay.kind == okTooltip and n.overlay.triggerId == overlays.hoverTriggerId and
+       not overlays.isOverlayOpen(n.id):
+      return true
+  result = false
+
+proc updateOverlaysAndInteraction*(screen: ScreenIR; overlays: var OverlayState;
+                                   animator: AnimatorState; input: var UiInputState;
+                                   keyEv: TextInputEvent; dt: float32;
+                                   events: var seq[UiEvent]): tuple[consumedKey, consumedClick: bool] =
+  ## Steps Escape/Tab overlay shortcuts, outside-click dismissal, hover tooltips, and overlay-scoped pointer hits.
+  result = (consumedKey: false, consumedClick: false)
+  let index = buildNodeIndex(screen.nodes)
+  if keyEv.keyAction == kaEscape and overlays.openIds.len > 0:
+    let topId = overlays.openIds[^1]
+    let topIdx = findNodeIndex(index, topId)
+    if topIdx >= 0 and screen.nodes[topIdx].overlay.closeOnEsc:
+      closeOverlay(overlays, screen.nodes, topId, input, events)
+      result.consumedKey = true
+
+  if keyEv.keyAction == kaTab and not result.consumedKey:
+    let trapIdx = topTrapOverlayIdx(index, screen.nodes, overlays)
+    if trapIdx >= 0:
+      result.consumedKey = cycleFocusInTrap(
+        screen.nodes, screen.nodes[trapIdx].id, keyEv.shiftDown, input, events
+      )
+
+  var hitId = hitTestWithOverlaysIndexed(screen, overlays, animator, input,
+                                         input.mouseX, input.mouseY, index)
+  if input.mouseJustPressed and hitId.len == 0:
+    let topBlockIdx = topBlockingOverlayIdx(index, screen.nodes, overlays)
+    if topBlockIdx >= 0:
+      let topOv = screen.nodes[topBlockIdx]
+      let topRect = resolveNodeMotion(animator, screen, topBlockIdx, input, index).rect
+      if not rectContains(topRect, input.mouseX, input.mouseY):
+        result.consumedClick = true
+        if topOv.overlay.closeOnClickOutside:
+          closeOverlay(overlays, screen.nodes, topOv.id, input, events)
+          hitId = ""
+
+  if input.mouseDown and input.activeId.len > 0 and hitId != input.activeId:
+    let aIdx = findNodeIndex(index, input.activeId)
+    hitId =
+      if aIdx >= 0 and rectContains(resolveNodeMotion(animator, screen, aIdx, input, index).rect, input.mouseX, input.mouseY):
+        input.activeId
+      else: ""
+
+  if hitId != input.hoveredId:
+    if input.hoveredId.len > 0:
+      events.add(UiEvent(kind: evMouseLeave, targetId: input.hoveredId, rowIndex: NoRow))
+    if hitId.len > 0:
+      events.add(UiEvent(kind: evMouseEnter, targetId: hitId, rowIndex: NoRow))
+    input.hoveredId = hitId
+
+  if input.mouseJustPressed and not result.consumedClick:
+    input.activeId = hitId
+    if hitId != input.focusedId:
+      setFocus(input, hitId, events)
+    input.caretBlinkTimer = 0.0'f32
+    input.caretVisible = true
+
+  if input.mouseJustReleased:
+    if input.activeId.len > 0 and input.activeId == hitId:
+      events.add(UiEvent(kind: evClick, targetId: input.activeId, rowIndex: NoRow))
+      for n in screen.nodes:
+        if n.overlay.kind in {okModal, okDrawer, okPopover} and n.overlay.triggerId == input.activeId:
+          toggleOverlay(overlays, screen.nodes, n.id, input, events)
+    input.activeId = ""
+
+  updateTooltips(screen, overlays, input, dt, events)

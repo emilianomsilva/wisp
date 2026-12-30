@@ -1,0 +1,339 @@
+## Embeddable WASM32/WASI engine (ADR-010 Phase C): flat C ABI over ptr+len
+## around the pure contracts+core engine. Single-instance state; no Nim
+## callbacks cross the boundary. Built-in deterministic measurer (runeLen *
+## fontSize * 0.5, ignores weight/mono); clipboard is an in-engine UTF-8
+## buffer (ss_clipboard_set/get, used by copy/cut/paste keys).
+##
+## Full ABI v2 reference: tools/wasm/ABI_V2.md. `dynlib` keeps the exports
+## visible when compiled natively (`--app:lib`) for ctypes/FFI callers.
+
+import std/[math, strutils, tables, unicode]
+import contracts/[draw_cmd, events, geometry, i18n_types, nodes, os_types]
+import core/[a11y_tree, animator, draw_builder, frame_step, i18n, interaction,
+             ir_loader, overlay]
+import widgets/[ir_hydrate, reconciler, theme, widget_types]
+import ./wasm_serialize
+export wasm_serialize
+
+const
+  SsAbiVersion* = 2'i32
+  SsErrNoScreen* = -1'i32
+  SsErrEngine* = -2'i32
+  SsErrBadArg* = -3'i32
+
+var
+  gScreen: ScreenIR
+  gHasScreen = false
+  gInput: UiInputState
+  gCmds: seq[DrawCmd] = @[]
+  gEvents: seq[UiEvent] = @[]
+  gKeys: seq[TextInputEvent] = @[]
+  gListRows: Table[string, seq[string]] = initTable[string, seq[string]]()
+  gWinW = 0.0'f32
+  gWinH = 0.0'f32
+  gAnimator: AnimatorState
+  gOverlays: OverlayState
+  gI18n: I18nStore = initI18nStore()
+  gClipboardText = ""
+  gA11y: A11yTree
+  gWidgetMode = false
+  gWidgetRoot: Widget
+  gRetained: RetainedStateStore
+  gWidgetRects: Table[string, Rect]
+
+proc rebuildWidgetTree() =
+  ## Hydrates the loaded baked IR into a live widget tree (widget mode).
+  if not gHasScreen: return
+  gWidgetRoot = hydrateWidgetTree(gScreen, theme = defaultDarkTheme())
+  gRetained = initRetainedStore()
+  gWidgetRects = initTable[string, Rect]()
+
+proc resetFrameState() =
+  gInput = UiInputState()
+  gCmds.setLen(0)
+  gEvents.setLen(0)
+  gKeys.setLen(0)
+  gListRows = initTable[string, seq[string]]()
+  gAnimator = AnimatorState()
+  gOverlays = OverlayState()
+  gA11y = A11yTree()
+
+proc refreshA11y() =
+  if gHasScreen: gA11y = buildA11yTree(gScreen, gInput, gOverlays, gListRows)
+  else: gA11y = A11yTree()
+
+
+proc ss_abi_version*(): int32 {.exportc, dynlib.} =
+  SsAbiVersion
+
+proc ss_load_ir*(data: ptr uint8; len: int32): int32 {.exportc, dynlib.} =
+  if data == nil or len <= 0:
+    return SsErrBadArg
+  try:
+    let parsed = parseScreenIr(copyBytes(data, len))
+    gScreen = parsed
+    gHasScreen = true
+    gWinW = parsed.refW1
+    gWinH = parsed.refH1
+    resetFrameState()
+    gOverlays = initOverlays(gScreen)
+    gAnimator = initAnimator(gScreen, gOverlays.openIds)
+    applyLocale(gScreen, gI18n)
+    if gWidgetMode: rebuildWidgetTree()
+    refreshA11y()
+    result = 0
+  except CatchableError:
+    result = SsErrEngine
+
+proc ss_reset*(): int32 {.exportc, dynlib.} =
+  gScreen = ScreenIR()
+  gHasScreen = false
+  gWinW = 0.0'f32
+  gWinH = 0.0'f32
+  resetFrameState()
+  gI18n = initI18nStore()
+  gClipboardText = ""
+  gWidgetMode = false
+  gWidgetRoot = Widget(visible: false)
+  gRetained = initRetainedStore()
+  gWidgetRects = initTable[string, Rect]()
+  result = 0
+
+proc ss_set_widget_mode*(on: int32): int32 {.exportc, dynlib.} =
+  ## Selects the live widget reconciler (1) over baked-IR drawing (0).
+  ## In widget mode the loaded IR is hydrated into a Widget tree and
+  ## reconciled into the same node/draw-command stream every frame.
+  gWidgetMode = on != 0'i32
+  if gWidgetMode:
+    rebuildWidgetTree()
+  else:
+    gWidgetRoot = Widget(visible: false)
+    gRetained = initRetainedStore()
+    gWidgetRects = initTable[string, Rect]()
+  result = 0
+
+proc finite32(v: float32): bool {.inline.} =
+  v == v and v != Inf and v != NegInf
+
+proc ss_resize*(w: float32; h: float32): int32 {.exportc, dynlib.} =
+  if not finite32(w) or not finite32(h):
+    return SsErrBadArg
+  gWinW = w
+  gWinH = h
+  result = 0
+
+proc ss_pointer*(x: float32; y: float32; down: int32): int32 {.exportc, dynlib.} =
+  if not finite32(x) or not finite32(y):
+    return SsErrBadArg
+  let wasDown = gInput.mouseDown
+  gInput.mouseX = x
+  gInput.mouseY = y
+  gInput.mouseDown = down != 0'i32
+  if gInput.mouseDown and not wasDown:
+    gInput.mouseJustPressed = true
+  if not gInput.mouseDown and wasDown:
+    gInput.mouseJustReleased = true
+  result = 0
+
+proc ss_wheel*(dy: float32): int32 {.exportc, dynlib.} =
+  if not finite32(dy):
+    return SsErrBadArg
+  gInput.wheelDeltaY += dy
+  result = 0
+
+proc ss_text*(data: ptr uint8; len: int32): int32 {.exportc, dynlib.} =
+  if data == nil or len < 0:
+    return SsErrBadArg
+  gKeys.add(TextInputEvent(textInput: copyBytes(data, len), keyAction: kaNone,
+                           shiftDown: false, ctrlDown: false))
+  result = 0
+
+proc ss_clipboard_set*(data: ptr uint8; len: int32): int32 {.exportc, dynlib.} =
+  if len < 0 or (len > 0 and data == nil):
+    return SsErrBadArg
+  gClipboardText = if len > 0: copyBytes(data, len) else: ""
+  result = 0
+
+proc ss_clipboard_get*(buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  if cap < 0:
+    return SsErrBadArg
+  writeBytes(buf, cap, gClipboardText)
+
+proc ss_load_locale*(data: ptr uint8; len: int32): int32 {.exportc, dynlib.} =
+  if data == nil or len <= 0:
+    return SsErrBadArg
+  try:
+    let cat = parseLocaleCatalog(copyBytes(data, len))
+    registerCatalog(gI18n, cat)
+    gI18n.activeLocale = cat.locale
+    if gHasScreen:
+      applyLocale(gScreen, gI18n)
+      refreshA11y()
+    result = 0
+  except CatchableError:
+    result = SsErrEngine
+
+proc ss_set_locale*(data: ptr uint8; len: int32): int32 {.exportc, dynlib.} =
+  if data == nil or len <= 0:
+    return SsErrBadArg
+  let name = copyBytes(data, len)
+  if name notin gI18n.catalogs:
+    return SsErrEngine
+  gI18n.activeLocale = name
+  if gHasScreen:
+    applyLocale(gScreen, gI18n)
+    refreshA11y()
+  result = 0
+
+proc ss_key*(action: int32; shiftDown: int32; ctrlDown: int32): int32 {.exportc, dynlib.} =
+  if action < int32(ord(KeyAction.low)) or action > int32(ord(KeyAction.high)):
+    return SsErrBadArg
+  gKeys.add(TextInputEvent(textInput: "", keyAction: keyActionFromCode(action),
+                           shiftDown: shiftDown != 0'i32,
+                           ctrlDown: ctrlDown != 0'i32))
+  result = 0
+
+proc ss_set_rows*(idData: ptr uint8; idLen: int32;
+                  data: ptr uint8; len: int32): int32 {.exportc, dynlib.} =
+  if not gHasScreen:
+    return SsErrNoScreen
+  if idData == nil or data == nil or idLen <= 0 or len < 0:
+    return SsErrBadArg
+  let id = copyBytes(idData, idLen)
+  var rows: seq[string] = @[]
+  let payload = copyBytes(data, len)
+  if payload.len > 0:
+    for line in payload.splitLines():
+      rows.add(line)
+  gListRows[id] = rows
+  let idx = findNodeIndex(gScreen.nodes, id)
+  if idx >= 0:
+    gScreen.nodes[idx].list.itemCount = int32(rows.len)
+  result = int32(rows.len)
+
+proc ss_frame*(dtMs: float32): int32 {.exportc, dynlib.} =
+  if not gHasScreen:
+    return SsErrNoScreen
+  try:
+    let measure: TextMeasurer = proc (text: string; fontSize: float32;
+                                      fontWeight: int32; mono: bool): float32 =
+      discard fontWeight
+      discard mono ## uniform advance already: mono and proportional agree
+      result = float32(text.runeLen) * (fontSize * 0.5'f32)
+    var clipText = gClipboardText
+    let clipboard = ClipboardOps(
+      getText: proc (): string = clipText,
+      setText: proc (text: string) =
+        clipText = text)
+    let dt = (if finite32(dtMs): clamp(dtMs, 0.0'f32, 1000.0'f32) else: 0.0'f32) / 1000.0'f32
+    gEvents.setLen(0)
+    discard stepCoreFrameWithOverlays(gScreen, gOverlays, gAnimator, gInput, gKeys,
+                                      clipboard, dt, measure, gWinH, gEvents)
+    gClipboardText = clipText
+    stepAnimations(gAnimator, gScreen, gInput, gOverlays.openIds, dt)
+    if gWidgetMode and gWidgetRoot.id.len > 0:
+      ## Live widget surface: reconcile the hydrated tree into the same node
+      ## stream the baked path produces, then keep overlays/animator in sync.
+      let before = gScreen.nodes.len
+      var wEvents: seq[UiEvent] = @[]
+      reconcileAndLayout(gWidgetRoot, gWinW, gWinH, gRetained, gScreen.nodes,
+                         gInput, wEvents, measure, theme = defaultDarkTheme(),
+                         layoutRects = addr gWidgetRects)
+      for e in wEvents: gEvents.add(e)
+      if gScreen.nodes.len != before:
+        gOverlays = initOverlays(gScreen)
+        gAnimator = initAnimator(gScreen, gOverlays.openIds)
+    buildFrameDrawCmds(gScreen, gInput, gListRows, gAnimator, gOverlays,
+                       measure, gCmds, gWinW, gWinH)
+    refreshA11y()
+    gKeys.setLen(0)
+    gInput.mouseJustPressed = false
+    gInput.mouseJustReleased = false
+    gInput.wheelDeltaY = 0.0'f32
+    result = int32(gCmds.len)
+  except CatchableError:
+    # Clear queued input/edge flags so a failed frame cannot replay them.
+    gEvents.setLen(0)
+    gKeys.setLen(0)
+    gInput.mouseJustPressed = false
+    gInput.mouseJustReleased = false
+    gInput.wheelDeltaY = 0.0'f32
+    result = SsErrEngine
+
+proc ss_drawcmd_count*(): int32 {.exportc, dynlib.} =
+  int32(gCmds.len)
+
+proc ss_drawcmd_at*(idx: int32; buf: ptr float32; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gCmds.len):
+    return SsErrBadArg
+  serializeCmdToBuffer(gCmds[idx.int], buf, cap)
+
+proc ss_drawcmd_text*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gCmds.len):
+    return SsErrBadArg
+  writeBytes(buf, cap, cmdTextPayload(gCmds[idx.int]))
+
+proc ss_drawcmd_path*(idx: int32; buf: ptr float32; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gCmds.len):
+    return SsErrBadArg
+  let n = serializePathToBuffer(gCmds[idx.int], buf, cap)
+  if n < 0'i32: SsErrBadArg else: n
+
+proc ss_drawcmd_grad*(idx: int32; buf: ptr float32; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gCmds.len):
+    return SsErrBadArg
+  let n = serializeGradientToBuffer(gCmds[idx.int], buf, cap)
+  if n < 0'i32: SsErrBadArg else: n
+
+proc ss_asset_count*(): int32 {.exportc, dynlib.} =
+  if gHasScreen: int32(gScreen.images.len) else: 0'i32
+
+proc ss_asset_id*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  assetText(gScreen.images, idx, 0'i32, buf, cap)
+
+proc ss_asset_mime*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  assetText(gScreen.images, idx, 1'i32, buf, cap)
+
+proc ss_asset_b64*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  assetText(gScreen.images, idx, 2'i32, buf, cap)
+
+proc ss_event_count*(): int32 {.exportc, dynlib.} =
+  int32(gEvents.len)
+
+proc ss_event_at*(idx: int32; buf: ptr float32; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gEvents.len):
+    return SsErrBadArg
+  serializeEventToBuffer(gEvents[idx.int], buf, cap)
+
+proc ss_event_target*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gEvents.len):
+    return SsErrBadArg
+  writeBytes(buf, cap, gEvents[idx.int].targetId)
+
+proc ss_event_payload*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gEvents.len):
+    return SsErrBadArg
+  writeBytes(buf, cap, gEvents[idx.int].payload)
+
+proc ss_a11y_count*(): int32 {.exportc, dynlib.} =
+  int32(gA11y.nodes.len)
+
+proc ss_a11y_at*(idx: int32; buf: ptr float32; cap: int32): int32 {.exportc, dynlib.} =
+  if idx < 0'i32 or idx >= int32(gA11y.nodes.len):
+    return SsErrBadArg
+  serializeA11yNodeToBuffer(gA11y.nodes[idx.int], buf, cap)
+
+proc ss_a11y_id*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  a11yText(gA11y.nodes, idx, 0'i32, buf, cap)
+
+proc ss_a11y_parent*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  a11yText(gA11y.nodes, idx, 1'i32, buf, cap)
+
+proc ss_a11y_name*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  a11yText(gA11y.nodes, idx, 2'i32, buf, cap)
+
+proc ss_a11y_value*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  a11yText(gA11y.nodes, idx, 3'i32, buf, cap)
+
+proc ss_a11y_hint*(idx: int32; buf: ptr uint8; cap: int32): int32 {.exportc, dynlib.} =
+  a11yText(gA11y.nodes, idx, 4'i32, buf, cap)

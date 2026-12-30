@@ -1,0 +1,47 @@
+MIT License
+
+Copyright (c) 2026 Emiliano M. Silva and wisp contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Third-party components (NOT covered by the MIT license above):
+
+1. src/vendor/fonts/Inter-Regular.ttf, src/vendor/fonts/Inter-Medium.otf,
+   src/vendor/fonts/Inter-SemiBold.otf, src/vendor/fonts/Inter-Bold.otf,
+   and src/vendor/fonts/Inter-OFL.txt
+   - Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
+   - Licensed under the SIL Open Font License, Version 1.1 (OFL-1.1).
+     The full license text is bundled in src/vendor/fonts/Inter-OFL.txt and
+     must accompany any redistribution of the fonts. The fonts themselves
+     must not be sold on their own; derivative fonts must be renamed.
+
+2. src/vendor/stb_truetype.h and src/vendor/stb_image.h
+   - Copyright (c) Sean Barrett / RAD Game Tools (nothings/stb)
+   - Public domain (also available under the MIT license at the copyright
+     holder's option; see src/vendor/stb_truetype.LICENSE and
+     src/vendor/stb_image.LICENSE for the full license texts).
+
+3. pkgs/wisp-lucide-icons/assets/lucide/*.svg (Lucide icons)
+   - Copyright (c) Lucide Icons and Contributors - ISC License
+   - Icons derived from the Feather project (listed in the file):
+     Copyright (c) Cole Bemis - MIT License
+   - Full license texts: pkgs/wisp-lucide-icons/LICENSE
+     (companion package; not shipped inside this package's srcDir)

@@ -1,0 +1,3 @@
+# nimony.args — Nimony (Nim 3) safety profile for wisp
+mm yrc
+boundchecks on
