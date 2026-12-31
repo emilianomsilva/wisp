@@ -124,16 +124,17 @@ proc syncRetainedState*(nodes: openArray[InteractiveNode]; retained: var Retaine
         let step = clamp(dt * 8.0'f32, 0.0'f32, 1.0'f32)
         st.hoverT = st.hoverT + (targetHov - st.hoverT) * step
         retained[n.id] = st
-let defaultWidgetTransitionsSeq*: seq[TransitionSpec] = block:
+proc defaultWidgetTransitions*(durationSec = 0.16'f32): seq[TransitionSpec] =
+  ## State transitions driven by ThemeData.motionNormal (reducer hook) so
+  ## hover/pressed/focus changes animate with the tokenized duration.
   let ease = CubicBezier(x1: 0.0'f32, y1: 0.0'f32, x2: 0.58'f32, y2: 1.0'f32)
   var s: seq[TransitionSpec] = @[]
+  let dur = max(0.0'f32, durationSec)
   for p in [tpBackgroundColor, tpBorderColor, tpColor, tpOpacity,
             tpBorderRadius, tpBoxShadow, tpTransform]:
-    s.add(TransitionSpec(property: p, durationSec: 0.16'f32,
+    s.add(TransitionSpec(property: p, durationSec: dur,
                          delaySec: 0.0'f32, timing: ease))
   s
-proc defaultWidgetTransitions*(): seq[TransitionSpec] {.inline.} =
-  defaultWidgetTransitionsSeq
 proc markTreeRetainedSeen*(w: Widget; path: string; ownerScope: string;
                            retained: var RetainedStateStore) =
   let aid = if w.id.len > 0: w.id else: path

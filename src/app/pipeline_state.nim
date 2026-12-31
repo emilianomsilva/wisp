@@ -4,6 +4,7 @@
 import std/[strutils, tables]
 import contracts/[draw_cmd, events, geometry, i18n_types, layout_types, nodes, style]
 import core/[animator, flex_solver, i18n, interaction, ir_loader, overlay, text_input, virtual_list]
+import ./runtime_state
 
 type
   PipelineApp* = object
@@ -187,6 +188,40 @@ proc initPipelineApp*(irJson, enJson: string): PipelineApp {.raises.} =
   result.applyPodFilter(resetScroll = true)
   result.applyStateAndReflow(screen.refW1, screen.refH1)
   result.animator = initAnimator(result.screen, result.overlays.openIds)
+
+proc restorePipelineState*(app: var PipelineApp; st: AppState; winW, winH: float32) {.raises.} =
+  if st == nil: return
+  let loc = st.stateGet("locale", "")
+  if loc.len > 0 and loc != app.i18n.activeLocale:
+    app.i18n.activeLocale = loc
+    applyLocale(app.screen, app.i18n)
+  for id in AllChipIds:
+    if st.stateGetBool("chips." & id, false): app.activeChips[id] = true
+  app.extraChipsShown = st.stateGetBool("ui.extraChips", app.extraChipsShown)
+  app.stage1Open = st.stateGetBool("ui.stage1", app.stage1Open)
+  app.stage2Open = st.stateGetBool("ui.stage2", app.stage2Open)
+  app.compactGrid = st.stateGetBool("ui.compactGrid", app.compactGrid)
+  let sIdx = findNodeIndex(app.screen.nodes, "pipelineSearch")
+  if sIdx >= 0:
+    let q = st.stateGet("ui.search", "")
+    if q.len > 0:
+      app.screen.nodes[sIdx].text = q
+      app.screen.nodes[sIdx].caretRuneIdx = int32(utf8RuneCount(q))
+      app.screen.nodes[sIdx].selectionAnchor = app.screen.nodes[sIdx].caretRuneIdx
+  app.applyPodFilter(resetScroll = true)
+  app.applyStateAndReflow(winW, winH)
+
+proc persistPipelineState*(app: PipelineApp; st: AppState) =
+  if st == nil: return
+  st.stateSet("locale", app.i18n.activeLocale)
+  for id in AllChipIds:
+    st.stateSetBool("chips." & id, app.activeChips.getOrDefault(id, false))
+  st.stateSetBool("ui.extraChips", app.extraChipsShown)
+  st.stateSetBool("ui.stage1", app.stage1Open)
+  st.stateSetBool("ui.stage2", app.stage2Open)
+  st.stateSetBool("ui.compactGrid", app.compactGrid)
+  let sIdx = findNodeIndex(app.screen.nodes, "pipelineSearch")
+  st.stateSet("ui.search", if sIdx >= 0: app.screen.nodes[sIdx].text else: "")
 
 proc stepPipelineFrame*(app: var PipelineApp; keyEv: TextInputEvent; clipboard: ClipboardOps;
                         measure: TextMeasurer; dt, winW, winH: float32): bool {.raises.} =

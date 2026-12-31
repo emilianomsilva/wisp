@@ -1,0 +1,527 @@
+{
+  "schemaVersion": "1.0.0",
+  "import": "import wisp",
+  "theme": {
+    "use": "useKitTheme(th) once per frame; components default to currentKitTheme()",
+    "presets": [
+      "assets/wisp_themes.json themeTokens (dark)",
+      "lightThemeTokens (light)"
+    ],
+    "tokens": [
+      "accent",
+      "accentActive",
+      "accentFg",
+      "accentHover",
+      "bgApp",
+      "bgElevated",
+      "bgSurface",
+      "border",
+      "borderWidth",
+      "borderWidthFocus",
+      "controlHeightMd",
+      "controlHeightSm",
+      "controlHeightXs",
+      "danger",
+      "dangerActive",
+      "dangerHover",
+      "disabledOpacity",
+      "focusRing",
+      "focusRingOffset",
+      "focusRingWidth",
+      "fontFamily",
+      "fontSizeBase",
+      "fontSizeDisplay",
+      "fontSizeLg",
+      "fontSizeSm",
+      "fontSizeTitle",
+      "fontSizeXs",
+      "fontWeightBold",
+      "fontWeightHeavy",
+      "fontWeightMedium",
+      "fontWeightRegular",
+      "fontWeightSemiBold",
+      "iconButtonSize",
+      "iconSizeMd",
+      "iconSizeSm",
+      "info",
+      "infoHover",
+      "lineHeightRatio",
+      "motionFast",
+      "motionNormal",
+      "motionSlow",
+      "onAccent",
+      "onDanger",
+      "onInfo",
+      "onSuccess",
+      "onWarning",
+      "overlayScrim",
+      "radiusLg",
+      "radiusMd",
+      "radiusSm",
+      "radiusXl",
+      "selectionColor",
+      "shadowHighAlpha",
+      "shadowHighBlur",
+      "shadowHighOffsetY",
+      "shadowLowAlpha",
+      "shadowLowBlur",
+      "shadowLowOffsetY",
+      "shadowMidAlpha",
+      "shadowMidBlur",
+      "shadowMidOffsetY",
+      "spacingLg",
+      "spacingMd",
+      "spacingSm",
+      "spacingXl",
+      "spacingXs",
+      "stateActiveAlpha",
+      "stateHoverAlpha",
+      "success",
+      "successHover",
+      "surfaceBase",
+      "surfaceHigh",
+      "surfaceHighest",
+      "syntaxKeyword",
+      "syntaxString",
+      "syntaxComment",
+      "syntaxNumber",
+      "syntaxHeading",
+      "syntaxLink",
+      "surfaceLow",
+      "textMain",
+      "textMuted",
+      "tooltipDelay",
+      "tooltipDismiss",
+      "warning",
+      "warningHover",
+      "windowControl"
+    ]
+  },
+  "enums": {
+    "KitSpace": [
+      "kspNone",
+      "kspXs",
+      "kspSm",
+      "kspMd",
+      "kspLg",
+      "kspXl"
+    ],
+    "KitRadius": [
+      "krdNone",
+      "krdSm",
+      "krdMd",
+      "krdLg",
+      "krdXl"
+    ],
+    "KitTone": [
+      "ktnNeutral",
+      "ktnPrimary",
+      "ktnSuccess",
+      "ktnWarning",
+      "ktnDanger",
+      "ktnInfo"
+    ],
+    "KitSize": [
+      "kszXs",
+      "kszSm",
+      "kszMd",
+      "kszLg"
+    ],
+    "ButtonVariant": [
+      "bvDefault",
+      "bvPrimary",
+      "bvGhost",
+      "bvDanger",
+      "bvNav"
+    ],
+    "KitTextRole": [
+      "ktrDisplay",
+      "ktrHeadline",
+      "ktrTitle",
+      "ktrSubtitle",
+      "ktrBody",
+      "ktrLabel",
+      "ktrCaption",
+      "ktrCode"
+    ],
+    "KitMotion": [
+      "kmFast",
+      "kmNormal",
+      "kmSlow"
+    ],
+    "KitDiffKind": [
+      "kdkSame",
+      "kdkAdded",
+      "kdkRemoved"
+    ]
+  },
+  "components": [
+    {
+      "name": "uiAutocomplete",
+      "signature": "uiAutocomplete(id: string; options: seq[string]; query = \"\"; label = \"\";",
+      "purpose": "Query field + suggestion list."
+    },
+    {
+      "name": "uiAvatarGroup",
+      "signature": "uiAvatarGroup(id: string; initials: seq[string]; maxVisible = 4'i32;",
+      "purpose": "Overlapping avatar row with overflow count."
+    },
+    {
+      "name": "uiBanner",
+      "signature": "uiBanner(id: string; text: string; tone = ktnNeutral;",
+      "purpose": "Inline status banner in semantic tone."
+    },
+    {
+      "name": "uiBarChart",
+      "signature": "uiBarChart(id: string; values: seq[float32]; height = 0.0'f32;",
+      "purpose": "Token-colored bar chart composition."
+    },
+    {
+      "name": "uiBreadcrumbs",
+      "signature": "uiBreadcrumbs(id: string; items: seq[string]; theme = currentKitTheme()): Widget =",
+      "purpose": "Breadcrumb navigation row."
+    },
+    {
+      "name": "uiButton",
+      "signature": "uiButton(label: string; id = \"\"; variant = bvDefault; iconKind = ikNone;",
+      "purpose": "Text or icon+text action button; variants drive all states."
+    },
+    {
+      "name": "uiCard",
+      "signature": "uiCard(id: string; children: seq[Widget]; title = \"\"; subtitle = \"\";",
+      "purpose": "Elevated surface card with token padding/radius/shadow."
+    },
+    {
+      "name": "uiCheckbox",
+      "signature": "uiCheckbox(label: string; checked = false; id = \"\"; disabled = false;",
+      "purpose": "Labeled checkbox."
+    },
+    {
+      "name": "uiCodeEditor",
+      "signature": "uiCodeEditor(id: string; text = \"\"; showLineNumbers = true; language = \"nim\"; readOnly = false;",
+      "purpose": "Monospace line-numbered code editor with live syntax highlighting (language: nim/markdown/typst)."
+    },
+    {
+      "name": "uiCodeView",
+      "signature": "uiCodeView(id: string; code: string; language = \"nim\";",
+      "purpose": "Read-only syntax-highlighted code viewer (keywords/strings/comments/numbers)."
+    },
+    {
+      "name": "uiColorField",
+      "signature": "uiColorField(id: string; value: Color; label = \"\"; showAlpha = true;",
+      "purpose": "Color preview swatch + hex input (#RRGGBB/#RRGGBBAA) + alpha slider."
+    },
+    {
+      "name": "uiColorPicker",
+      "signature": "uiColorPicker(id: string; palette: seq[Color]; selected = 0'i32;",
+      "purpose": "Swatch grid color picker."
+    },
+    {
+      "name": "uiCombobox",
+      "signature": "uiCombobox(id: string; label = \"\"; options: seq[string];",
+      "purpose": "Search field + filtered select composition."
+    },
+    {
+      "name": "uiCommandPalette",
+      "signature": "uiCommandPalette(id: string; items: seq[string]; selectedIndex = 0'i32;",
+      "purpose": "Searchable command list card."
+    },
+    {
+      "name": "uiConfirmDialog",
+      "signature": "uiConfirmDialog(id: string; title: string; message: string;",
+      "purpose": "Confirmation dialog."
+    },
+    {
+      "name": "uiContextMenu",
+      "signature": "uiContextMenu(id: string; items: seq[string]; open = true;",
+      "purpose": "Popup context menu."
+    },
+    {
+      "name": "uiDataGrid",
+      "signature": "uiDataGrid(id: string; columns: seq[TableColSpec]; rows: seq[seq[string]];",
+      "purpose": "Table with pure sort/pagination helpers and pager."
+    },
+    {
+      "name": "uiDateRange",
+      "signature": "uiDateRange(id: string; y1, m1, d1, y2, m2, d2: int32;",
+      "purpose": "Two-panel date range picker composition."
+    },
+    {
+      "name": "uiDialog",
+      "signature": "uiDialog(id: string; title: string; content: Widget; open = true;",
+      "purpose": "Modal dialog overlay."
+    },
+    {
+      "name": "uiDiffViewer",
+      "signature": "uiDiffViewer(id: string; lines: seq[KitDiffLine]; theme = currentKitTheme()): Widget =",
+      "purpose": "Colored unified diff line viewer."
+    },
+    {
+      "name": "uiDonutChart",
+      "signature": "uiDonutChart(id: string; value: float32; size = 0.0'f32; label = \"\";",
+      "purpose": "Donut/progress ring alias."
+    },
+    {
+      "name": "uiDrawer",
+      "signature": "uiDrawer(id: string; child: Widget; open = true;",
+      "purpose": "Side drawer surface."
+    },
+    {
+      "name": "uiDropZone",
+      "signature": "uiDropZone(id: string; label = \"Drop files here\"; hint = \"\";",
+      "purpose": "File drop target surface."
+    },
+    {
+      "name": "uiEmptyState",
+      "signature": "uiEmptyState(id: string; title: string; description = \"\";",
+      "purpose": "Empty state with optional CTA."
+    },
+    {
+      "name": "uiForm",
+      "signature": "uiForm(id: string; children: seq[Widget]; errors: seq[string] = @[];",
+      "purpose": "Form section with validation error banners."
+    },
+    {
+      "name": "uiGallery",
+      "signature": "uiGallery(id: string; imageIds: seq[string]; thumbW = 120.0'f32;",
+      "purpose": "Image thumbnail grid."
+    },
+    {
+      "name": "uiGauge",
+      "signature": "uiGauge(id: string; value: float32; size = 0.0'f32; label = \"\";",
+      "purpose": "Circular gauge with label."
+    },
+    {
+      "name": "uiHStack",
+      "signature": "uiHStack(children: seq[Widget]; gap = kspSm; padding = kspNone;",
+      "purpose": "Horizontal row centered on token spacing."
+    },
+    {
+      "name": "uiIconButton",
+      "signature": "uiIconButton(iconKind: IconKind; label: string; id = \"\"; tooltip = \"\";",
+      "purpose": "Accessible icon-only button using built-in/Lucide vectors."
+    },
+    {
+      "name": "uiIconByName",
+      "signature": "uiIconByName(name: string; size = 0.0'f32; label = \"\"; id = \"\";",
+      "purpose": "String-named icon (validated mapping to IconKind / Lucide)."
+    },
+    {
+      "name": "uiLightbox",
+      "signature": "uiLightbox(id: string; imgId: string; open = true;",
+      "purpose": "Dialog image preview."
+    },
+    {
+      "name": "uiLineChart",
+      "signature": "uiLineChart(id: string; values: seq[float32]; width = 0.0'f32;",
+      "purpose": "Line chart (sparkline alias)."
+    },
+    {
+      "name": "uiList",
+      "signature": "uiList(id: string; itemCount: int32; theme = currentKitTheme()): Widget =",
+      "purpose": "Virtualized list viewport."
+    },
+    {
+      "name": "uiLoadingOverlay",
+      "signature": "uiLoadingOverlay(id: string; child: Widget; loading = false; text = \"\";",
+      "purpose": "Scrim + spinner overlay over content."
+    },
+    {
+      "name": "uiMarkdown",
+      "signature": "uiMarkdown(id: string; markdown: string; theme = currentKitTheme()): Widget =",
+      "purpose": "Lightweight markdown-to-document viewer."
+    },
+    {
+      "name": "uiMenuBar",
+      "signature": "uiMenuBar(id: string; labels: seq[string]; selected = -1'i32;",
+      "purpose": "Horizontal menu bar buttons."
+    },
+    {
+      "name": "uiNavList",
+      "signature": "uiNavList(id: string; items: seq[string]; selectedIndex = 0'i32;",
+      "purpose": "Vertical navigation rail for sidebars."
+    },
+    {
+      "name": "uiNumberField",
+      "signature": "uiNumberField(id: string; label = \"\"; value = 0.0'f32;",
+      "purpose": "Stepper input with +/- buttons."
+    },
+    {
+      "name": "uiPage",
+      "signature": "uiPage(id = \"page\"; title: string; content: Widget;",
+      "purpose": "App shell with draggable title header, optional sidebar/footer, scrollable content."
+    },
+    {
+      "name": "uiPagination",
+      "signature": "uiPagination(id: string; page: int32; pageCount: int32;",
+      "purpose": "Previous/page/next pager buttons."
+    },
+    {
+      "name": "uiPasswordField",
+      "signature": "uiPasswordField(label: string; placeholder = \"\"; id = \"\"; revealed = false;",
+      "purpose": "Password input with visibility toggle affordance."
+    },
+    {
+      "name": "uiPopover",
+      "signature": "uiPopover(id: string; content: seq[Widget]; theme = currentKitTheme()): Widget =",
+      "purpose": "Elevated popover card surface."
+    },
+    {
+      "name": "uiResponsive",
+      "signature": "uiResponsive(width: float32; narrow: Widget; wide: Widget;",
+      "purpose": "Width-based narrow/wide breakpoint helper."
+    },
+    {
+      "name": "uiSearch",
+      "signature": "uiSearch(id: string; placeholder = \"Search\";",
+      "purpose": "Search input preset."
+    },
+    {
+      "name": "uiSection",
+      "signature": "uiSection(id: string; title: string; children: seq[Widget]; description = \"\";",
+      "purpose": "Titled content section with heading + muted description."
+    },
+    {
+      "name": "uiSegmented",
+      "signature": "uiSegmented(id: string; options: seq[string]; selectedIndex = 0'i32;",
+      "purpose": "Joined segmented selector."
+    },
+    {
+      "name": "uiSelect",
+      "signature": "uiSelect(label: string; options: seq[string]; selectedIndex = 0'i32;",
+      "purpose": "Labeled dropdown select."
+    },
+    {
+      "name": "uiSkeleton",
+      "signature": "uiSkeleton(id = \"skeleton\"; w = -1.0'f32; h = -1.0'f32; radius = krdSm;",
+      "purpose": "Skeleton placeholder block."
+    },
+    {
+      "name": "uiSkeletonAvatar",
+      "signature": "uiSkeletonAvatar(id = \"skeletonAvatar\"; size = 0.0'f32;",
+      "purpose": "Circular skeleton avatar."
+    },
+    {
+      "name": "uiSkeletonText",
+      "signature": "uiSkeletonText(id = \"skeletonText\"; lines = 3'i32;",
+      "purpose": "Multi-line skeleton text block."
+    },
+    {
+      "name": "uiSlider",
+      "signature": "uiSlider(id: string; value: float32; minValue = 0.0'f32; maxValue = 100.0'f32,",
+      "purpose": "Value slider."
+    },
+    {
+      "name": "uiSortableList",
+      "signature": "uiSortableList(id: string; rows: seq[string];",
+      "purpose": "Reorderable list with up/down controls."
+    },
+    {
+      "name": "uiSpacer",
+      "signature": "uiSpacer(height = kspMd; theme = currentKitTheme()): Widget =",
+      "purpose": "Vertical token spacer."
+    },
+    {
+      "name": "uiSparkline",
+      "signature": "uiSparkline(id: string; values: seq[float32]; width = 0.0'f32;",
+      "purpose": "Vector polyline sparkline."
+    },
+    {
+      "name": "uiSpinner",
+      "signature": "uiSpinner(id = \"spinner\"; size = 0.0'f32; theme = currentKitTheme()): Widget =",
+      "purpose": "Indeterminate circular progress spinner."
+    },
+    {
+      "name": "uiSplitPane",
+      "signature": "uiSplitPane(id: string; first: Widget; second: Widget; ratio = 0.35'f32;",
+      "purpose": "Split layout with draggable handle emitting pan deltas."
+    },
+    {
+      "name": "uiStatCard",
+      "signature": "uiStatCard(id: string; label: string; value: string; hint = \"\";",
+      "purpose": "KPI/stat tile."
+    },
+    {
+      "name": "uiStatusDot",
+      "signature": "uiStatusDot(id: string; tone = ktnSuccess; theme = currentKitTheme()): Widget =",
+      "purpose": "Tone-colored status dot."
+    },
+    {
+      "name": "uiSwitch",
+      "signature": "uiSwitch(label: string; on: bool; id = \"\"; disabled = false;",
+      "purpose": "Labeled toggle switch."
+    },
+    {
+      "name": "uiTable",
+      "signature": "uiTable(id: string; columns: seq[TableColSpec]; rows: seq[seq[string]];",
+      "purpose": "Sortable/live table with theme tokens."
+    },
+    {
+      "name": "uiTabs",
+      "signature": "uiTabs(id: string; labels: seq[string]; selectedIndex = 0'i32;",
+      "purpose": "Tab strip with selected underline/state."
+    },
+    {
+      "name": "uiTagInput",
+      "signature": "uiTagInput(id: string; tags: seq[string]; placeholder = \"Add tag\";",
+      "purpose": "Chips-in-box tag input."
+    },
+    {
+      "name": "uiText",
+      "signature": "uiText(text: string; role = ktrBody; color = Color(); id = \"\";",
+      "purpose": "Semantic text role (display/headline/title/subtitle/body/label/caption/code)."
+    },
+    {
+      "name": "uiTextField",
+      "signature": "uiTextField(label: string; placeholder = \"\"; id = \"\"; helper = \"\";",
+      "purpose": "Labeled text input with helper/error feedback."
+    },
+    {
+      "name": "uiToast",
+      "signature": "uiToast(id: string; text: string; tone = ktnNeutral;",
+      "purpose": "Elevated status notification surface with tone dot and optional action."
+    },
+    {
+      "name": "uiToastStack",
+      "signature": "uiToastStack(id: string; toasts: seq[Widget]; theme = currentKitTheme()): Widget =",
+      "purpose": "Column stack of toast notifications."
+    },
+    {
+      "name": "uiToolbar",
+      "signature": "uiToolbar(id: string; title = \"\"; actions: seq[Widget] = @[];",
+      "purpose": "Elevated toolbar with title/actions/center."
+    },
+    {
+      "name": "uiTooltip",
+      "signature": "uiTooltip(id: string; child: Widget; text: string; triggerId = \"\";",
+      "purpose": "Anchored tooltip wrapper."
+    },
+    {
+      "name": "uiTree",
+      "signature": "uiTree(id: string; nodes: seq[KitTreeNode]; theme = currentKitTheme()): Widget =",
+      "purpose": "Recursive collapsible tree view."
+    },
+    {
+      "name": "uiVStack",
+      "signature": "uiVStack(children: seq[Widget]; gap = kspMd; padding = kspNone;",
+      "purpose": "Vertical stack on token spacing."
+    },
+    {
+      "name": "uiWindowControlButton",
+      "signature": "uiWindowControlButton(id: string; kind: IconKind; danger: bool;",
+      "purpose": "Compact flat caption button (min/max/close) driven by windowControl tokens."
+    },
+    {
+      "name": "uiWindowControls",
+      "signature": "uiWindowControls(isMaximized = false; onMin, onMax, onClose: nil proc () {.closure.} = nil;",
+      "purpose": "Default window caption control cluster (compact, flat, token-driven)."
+    }
+  ],
+  "recipes": {
+    "settings_page": "uiPage(title=\"Settings\", sidebar=uiNavList(\"nav\", [\"General\",\"Appearance\"]), content=uiSection(\"appearance\", \"Appearance\", @[uiCard(\"card1\", @[uiSwitch(\"Dark mode\", true), uiSelect(\"Density\", @[\"Comfortable\",\"Compact\"])]), uiHStack(@[uiButton(\"Save\", variant=bvPrimary), uiButton(\"Cancel\", variant=bvGhost)])]))",
+    "dashboard": "uiPage(title=\"Dashboard\", content=uiVStack(@[uiHStack(@[uiStatCard(\"s1\",\"Users\",\"12,480\"), uiStatCard(\"s2\",\"Uptime\",\"99.98%\")]), uiCard(\"chart\", title=\"Traffic\", children=@[uiBarChart(\"bars\", values)]), uiDataGrid(\"grid\", cols, rows, pageSize=10)]))",
+    "form": "uiSection(\"form\", \"Profile\", @[uiTextField(\"Name\", placeholder=\"Ada\"), uiTextField(\"Email\", placeholder=\"ada@example.com\"), uiButton(\"Save\", variant=bvPrimary)])",
+    "editor": "uiPage(id=\"editor\", title=\"Notes\", content=uiSection(\"ed\", \"Editor\", description=\"Live preview\", children=@[uiHStack(@[expanded(child=uiCodeEditor(\"src\", text=draft, language=\"markdown\")), expanded(child=uiMarkdown(\"preview\", draft))])]))",
+    "window_chrome": "uiHStack(@[uiWindowControls(isMaximized=false, onMin=proc()=discard, onMax=proc()=discard, onClose=proc()=discard)])"
+  }
+}

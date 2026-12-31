@@ -1,8 +1,8 @@
 ## Headless media loader tests: glTF/GLB meshes and scene graphs, animated GIF.
-import std/[base64, math]
+import std/[assertions, base64, math, os, syncio]
 import core/[gif, gltf]
 
-proc testGltfMeshLoader() =
+proc testGltfMeshLoader() {.raises.} =
   ## glTF/GLB static mesh loading: embedded buffer, indices, computed normals.
   var raw = newString(42)
   let ps = [0.0'f32, 0.0'f32, 0.0'f32, 1.0'f32, 0.0'f32, 0.0'f32, 0.0'f32, 1.0'f32, 0.0'f32]
@@ -38,7 +38,7 @@ proc testGltfMeshLoader() =
   doAssert mesh2.verts.len == 3 and mesh2.indices.len == 3
   doAssert mesh2.verts[0].nz > 0.9'f32
 
-proc testGifFrames() =
+proc testGifFrames() {.raises.} =
   ## Animated GIF: LZW decode, delay and disposal compositing into RGBA/PNG.
   const Anim2 = "R0lGODlhAgACAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAgACAAACAoRRACH5BAAKAAAALAAAAAACAAIAgAAA/wAAAAIChFEAOw=="
   let frames = decodeGifFrames(decode(Anim2))
@@ -50,7 +50,7 @@ proc testGifFrames() =
   doAssert frames[0].asset.mimeType == "image/png" and frames[0].asset.dataBase64.len > 0
   doAssert frames[0].asset.id == "gif0" and frames[1].asset.id == "gif1"
 
-proc testGltfScene() =
+proc testGltfScene() {.raises.} =
   ## glTF scene graph: node TRS (quaternion -> Euler), children, materials.
   var raw = newString(36)
   let ps = [0.0'f32, 0.0'f32, 0.0'f32, 1.0'f32, 0.0'f32, 0.0'f32, 0.0'f32, 1.0'f32, 0.0'f32]
@@ -68,11 +68,12 @@ proc testGltfScene() =
   doAssert scene[0].material.baseColor.r == 255'u8 and scene[0].material.baseColor.g == 0'u8
   doAssert scene[0].customVerts.len == 3 and scene[0].customIndices.len == 3
 
-proc runMediaLoaderTests*() =
+proc runMediaLoaderTests*() {.raises.} =
   testGltfMeshLoader()
   testGltfScene()
   testGifFrames()
   echo "test_media_loaders.nim passed (glTF/GLB mesh + scene graph, animated GIF)."
 
 when isMainModule:
-  runMediaLoaderTests()
+  try: runMediaLoaderTests()
+  except ErrorCode: quit(1)

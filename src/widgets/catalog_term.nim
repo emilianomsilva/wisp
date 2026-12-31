@@ -13,7 +13,7 @@ proc terminalView*(id: string; shellArgv: openArray[string] = @[]; cwd = "";
   ## `cwd` through the app-injected TerminalPtyOps once visible/keyed.
   requireWidgetId(id, "terminalView")
   let sn = baseVisualStyle(theme, theme.bgSurface, theme.border, theme.textMain,
-                           400'i32, fontSize, 1.0'f32, theme.radiusSm,
+                           theme.fontWeightRegular, fontSize, theme.borderWidth, theme.radiusSm,
                            monospace = true)
   Widget(id: id, kind: wkTerminal, fixedW: fixedW, fixedH: fixedH,
          styleNormal: sn, hasExplicitStyle: true, cursor: ckText,

@@ -1,0 +1,141 @@
+{
+  "schemaVersion": "1.0.0",
+  "themes": [
+    {
+      "id": "adwaita-dark",
+      "name": "Adwaita Dark",
+      "family": "Adwaita",
+      "appearance": "dark",
+      "file": "adwaita-dark.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "adwaita-light",
+      "name": "Adwaita Light",
+      "family": "Adwaita",
+      "appearance": "light",
+      "file": "adwaita-light.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "breeze-dark",
+      "name": "Breeze Dark",
+      "family": "Breeze",
+      "appearance": "dark",
+      "file": "breeze-dark.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "breeze-light",
+      "name": "Breeze Light",
+      "family": "Breeze",
+      "appearance": "light",
+      "file": "breeze-light.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "catppuccin-latte",
+      "name": "Catppuccin Latte",
+      "family": "Catppuccin",
+      "appearance": "light",
+      "file": "catppuccin-latte.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "catppuccin-mocha",
+      "name": "Catppuccin Mocha",
+      "family": "Catppuccin",
+      "appearance": "dark",
+      "file": "catppuccin-mocha.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "dracula",
+      "name": "Dracula",
+      "family": "Dracula",
+      "appearance": "dark",
+      "file": "dracula.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "everforest-dark",
+      "name": "Everforest Dark",
+      "family": "Everforest",
+      "appearance": "dark",
+      "file": "everforest-dark.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "gruvbox-dark",
+      "name": "Gruvbox Dark",
+      "family": "Gruvbox",
+      "appearance": "dark",
+      "file": "gruvbox-dark.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "gruvbox-light",
+      "name": "Gruvbox Light",
+      "family": "Gruvbox",
+      "appearance": "light",
+      "file": "gruvbox-light.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "nord-light",
+      "name": "Nord Light",
+      "family": "Nord",
+      "appearance": "light",
+      "file": "nord-light.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "nord",
+      "name": "Nord",
+      "family": "Nord",
+      "appearance": "dark",
+      "file": "nord.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "one-dark",
+      "name": "One Dark",
+      "family": "One Dark",
+      "appearance": "dark",
+      "file": "one-dark.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "rose-pine",
+      "name": "Ros\u00e9 Pine",
+      "family": "Ros\u00e9 Pine",
+      "appearance": "dark",
+      "file": "rose-pine.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "solarized-dark",
+      "name": "Solarized Dark",
+      "family": "Solarized",
+      "appearance": "dark",
+      "file": "solarized-dark.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "solarized-light",
+      "name": "Solarized Light",
+      "family": "Solarized",
+      "appearance": "light",
+      "file": "solarized-light.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    },
+    {
+      "id": "tokyo-night",
+      "name": "Tokyo Night",
+      "family": "Tokyo Night",
+      "appearance": "dark",
+      "file": "tokyo-night.json",
+      "license": "CC0/MIT palettes (upstream attribution)"
+    }
+  ]
+}

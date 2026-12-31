@@ -9,6 +9,7 @@ import widgets/widgets
 import ./icon_setup
 import ./hybrid_scenes
 import ./hybrid_types
+import ./runtime_state
 export hybrid_types
 
 
@@ -174,6 +175,46 @@ proc initHybridApp*(hybridIrJson, cardIrJson, enCatJson, ptCatJson: string;
   result.applyHybridRebuild(scr.refW1, scr.refH1, measure)
   result.overlays = initOverlays(result.screen)
   result.animator = initAnimator(result.screen, result.overlays.openIds)
+
+proc restoreHybridState*(app: var HybridApp; st: AppState; winW, winH: float32;
+                         measure: TextMeasurer) {.raises.} =
+  if st == nil: return
+  app.useLight = st.stateGetBool("theme.light", app.useLight)
+  app.showTerminal = st.stateGetBool("ui.terminal", app.showTerminal)
+  app.onlyActive = st.stateGetBool("ui.onlyActive", app.onlyActive)
+  app.filterQuery = st.stateGet("ui.filter", "")
+  app.formsUrgent = st.stateGetBool("forms.urgent", app.formsUrgent)
+  app.formsPriority = int32(st.stateGetInt("forms.priority", int64(app.formsPriority)))
+  app.formsSlider = st.stateGetFloat("forms.slider", app.formsSlider)
+  app.formsNotes = st.stateGet("forms.notes", app.formsNotes)
+  let loc = st.stateGet("locale", "")
+  if loc.len > 0: app.i18n.activeLocale = loc
+  let itemCount = int(st.stateGetInt("items.count", int64(app.items.len)))
+  if itemCount > 0 and itemCount <= 500:
+    var restored: seq[HybridItem] = @[]
+    for i in 0 ..< itemCount:
+      let label = st.stateGet("items." & $i & ".label", "")
+      if label.len > 0:
+        restored.add(HybridItem(label: label,
+          active: st.stateGetBool("items." & $i & ".active", true)))
+    if restored.len > 0: app.items = restored
+  app.applyHybridRebuild(winW, winH, measure)
+
+proc persistHybridState*(app: HybridApp; st: AppState) =
+  if st == nil: return
+  st.stateSetBool("theme.light", app.useLight)
+  st.stateSetBool("ui.terminal", app.showTerminal)
+  st.stateSetBool("ui.onlyActive", app.onlyActive)
+  st.stateSet("ui.filter", app.filterQuery)
+  st.stateSetBool("forms.urgent", app.formsUrgent)
+  st.stateSetInt("forms.priority", int64(app.formsPriority))
+  st.stateSetFloat("forms.slider", app.formsSlider)
+  st.stateSet("forms.notes", app.formsNotes)
+  st.stateSet("locale", app.i18n.activeLocale)
+  st.stateSetInt("items.count", int64(app.items.len))
+  for i, it in app.items:
+    st.stateSet("items." & $i & ".label", it.label)
+    st.stateSetBool("items." & $i & ".active", it.active)
 
 proc stepHybridFrame*(app: var HybridApp; winW, winH: float32; keyEv: TextInputEvent;
                       clipboard: ClipboardOps; dt: float32; measure: TextMeasurer): bool {.raises.} =

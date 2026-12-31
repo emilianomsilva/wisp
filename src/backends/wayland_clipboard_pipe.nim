@@ -36,7 +36,7 @@ proc startOfferRead*(wp: WaylandPlatform; offer: pointer; mime: string; forDrop:
   let mimeC = toCString(mimeVar)
   var args = [wlArgS(mimeC), WlArgument(raw: uint64(fds[1]))]
   discard wp.wlMarshal(offer, WlDataOfferReceive,
-                 wp.libs.wl.ifaceDataOffer, wp.libs.wl.wlProxyVersion(offer), 0'u32, addr args[0])
+                 cast[WlInterfacePtr](nil), wp.libs.wl.wlProxyVersion(offer), 0'u32, addr args[0])
   discard close(fds[1])
   let dpy = wp.dpy
   if dpy == nil: return false
@@ -60,7 +60,7 @@ proc cancelOfferRead*(wp: WaylandPlatform) =
 proc finishDndOffer*(wp: WaylandPlatform; offer: pointer) =
   if offer == nil: return
   if wp.libs.wl.wlProxyVersion(offer) >= 3'u32:
-    discard wp.wlMarshal(offer, WlDataOfferFinish, wp.libs.wl.ifaceDataOffer,
+    discard wp.wlMarshal(offer, WlDataOfferFinish, cast[WlInterfacePtr](nil),
                    wp.libs.wl.wlProxyVersion(offer), 0'u32, cast[ptr WlArgument](nil))
   if offer != wp.selectionOffer:
     wp.libs.wl.wlProxyDestroy(offer)
@@ -106,6 +106,9 @@ proc pumpOfferRead(wp: WaylandPlatform) =
         done = true
         break
       else:
+        let e = errno()
+        if e == EAGAIN or e == EWOULDBLOCK or e == EINTR:
+          break
         done = true
         break
   if not done and (getMonoTime().ticks div 1000000'i64) >= wp.offerReadDeadlineMs:
@@ -116,7 +119,7 @@ proc flushPendingSends(wp: WaylandPlatform) =
   if wp == nil or wp.pendingSends.len == 0: return
   var i = 0
   while i < wp.pendingSends.len:
-    var keep = false
+    var keep = true
     while wp.pendingSends[i].off < wp.pendingSends[i].data.len:
       let fd = wp.pendingSends[i].fd
       let off = wp.pendingSends[i].off
@@ -128,6 +131,9 @@ proc flushPendingSends(wp: WaylandPlatform) =
         keep = false
         break
       else:
+        let e = errno()
+        if e == EAGAIN or e == EWOULDBLOCK or e == EINTR:
+          break
         keep = false
         break
     if wp.pendingSends[i].off >= wp.pendingSends[i].data.len: keep = false

@@ -8,12 +8,12 @@ when defined(windows):
   type
     Win32Popup* = ref object
       parent*: Win32Platform
-      hwnd*: HWND
-      hdc*: HDC
+      hwnd*: nil HWND
+      hdc*: nil HDC
       winW*, winH*: int32
       dismissed*: bool
 
-  var popupClassRegistered = false
+  var popupClassRegistered {.threadvar.}: bool
 
   proc popupWndProc(hwnd: HWND; msg: uint32; wp: uint64; lp: int64): int64 {.stdcall.} =
     let pop = cast[Win32Popup](winGetWindowLongPtr(hwnd, -21)) # GWLP_USERDATA
@@ -30,8 +30,11 @@ when defined(windows):
     else:
       return winDefWindowProcW(hwnd, msg, wp, lp)
 
-  proc openWin32Popup*(p: Win32Platform; spec: NativePopupSpec): Win32Popup =
-    if p == nil or p.hwnd == nil or p.hglrc == nil: return nil
+  proc openWin32Popup*(p: Win32Platform; spec: NativePopupSpec): nil Win32Popup =
+    if p == nil: return nil
+    let parentHwnd = p.hwnd
+    let parentGl = p.hglrc
+    if parentHwnd == nil or parentGl == nil: return nil
     let s = max(1.0'f32, p.dpiScale)
     let lw = max(16'i32, spec.width)
     let lh = max(16'i32, spec.height)
@@ -39,21 +42,24 @@ when defined(windows):
     let ph = max(16'i32, int32(round(float32(lh) * s)))
     let (ox, oy) = computePopupOrigin(spec)
     var pt = WINPOINT(x: int32(round(float32(ox) * s)), y: int32(round(float32(oy) * s)))
-    discard winClientToScreen(p.hwnd, addr pt)
+    discard winClientToScreen(parentHwnd, addr pt)
     let hInst = winGetModuleHandleW(nil)
     var clsName = utf8ToUtf16Le("WispWin32PopupClass")
     if not popupClassRegistered:
       var wc = WNDCLASSEXW(
         cbSize: uint32(sizeof(WNDCLASSEXW)), style: 0x0023'u32, lpfnWndProc: popupWndProc,
-        hInstance: hInst, hCursor: winLoadCursorW(nil, cast[pointer](32512)),
-        lpszClassName: addr clsName[0]
+        cbClsExtra: 0'i32, cbWndExtra: 0'i32,
+        hInstance: hInst, hIcon: cast[HICON](nil),
+        hCursor: winLoadCursorW(nil, cast[pointer](32512)),
+        hbrBackground: cast[HBRUSH](nil), lpszMenuName: cast[ptr uint16](nil),
+        lpszClassName: addr clsName[0], hIconSm: cast[HICON](nil)
       )
       if winRegisterClassExW(addr wc) == 0'u16: return nil
       popupClassRegistered = true
     var titleW = utf8ToUtf16Le("")
     let exStyle = WsExToolWindow or WsExTopMost or (if spec.grab: 0'u32 else: WsExNoActivate)
     let hw = winCreateWindowExW(exStyle, addr clsName[0], addr titleW[0], WsPopup,
-      cint(pt.x), cint(pt.y), cint(pw), cint(ph), p.hwnd, nil, hInst, nil)
+      cint(pt.x), cint(pt.y), cint(pw), cint(ph), parentHwnd, nil, hInst, nil)
     if hw == nil: return nil
     let pop = Win32Popup(parent: p, hwnd: hw, winW: pw, winH: ph, dismissed: false)
     discard winSetWindowLongPtr(hw, -21, cast[int64](pop))
@@ -74,26 +80,26 @@ when defined(windows):
     discard winShowWindow(hw, 4) # SW_SHOWNOACTIVATE
     result = pop
 
-  proc getWin32PopupSizes*(pop: Win32Popup): tuple[logicalW, logicalH, drawableW, drawableH: int32] =
+  proc getWin32PopupSizes*(pop: nil Win32Popup): tuple[logicalW, logicalH, drawableW, drawableH: int32] =
     if pop == nil or pop.parent == nil: return (1'i32, 1'i32, 1'i32, 1'i32)
     let s = max(1.0'f32, pop.parent.dpiScale)
     (max(1'i32, int32(round(float32(pop.winW) / s))),
      max(1'i32, int32(round(float32(pop.winH) / s))),
      pop.winW, pop.winH)
 
-  proc makeCurrentWin32Popup*(pop: Win32Popup): bool =
+  proc makeCurrentWin32Popup*(pop: nil Win32Popup): bool =
     if pop == nil or pop.parent == nil or pop.hdc == nil: return false
     wglMakeCurrent(pop.hdc, pop.parent.hglrc) != 0
 
-  proc makeCurrentWin32Main*(pop: Win32Popup): bool =
+  proc makeCurrentWin32Main*(pop: nil Win32Popup): bool =
     if pop == nil or pop.parent == nil or pop.parent.hdc == nil: return false
     wglMakeCurrent(pop.parent.hdc, pop.parent.hglrc) != 0
 
-  proc swapWin32PopupBuffers*(pop: Win32Popup) =
+  proc swapWin32PopupBuffers*(pop: nil Win32Popup) =
     if pop == nil or pop.hdc == nil: return
     discard winSwapBuffers(pop.hdc)
 
-  proc closeWin32Popup*(pop: Win32Popup) =
+  proc closeWin32Popup*(pop: nil Win32Popup) =
     if pop == nil or pop.parent == nil or pop.hwnd == nil: return
     discard wglMakeCurrent(pop.parent.hdc, pop.parent.hglrc)
     if pop.hdc != nil: discard winReleaseDc(pop.hwnd, pop.hdc); pop.hdc = nil

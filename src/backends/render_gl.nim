@@ -7,18 +7,36 @@ import ./[font_stb, gl_loader, render_gl_images, render_gl_init, render_gl_layer
 export render_gl_init
 export render_gl_types.GlRenderer, render_gl_types.intersectRect
 
+const MaxCachedImages* = 512
+
+proc evictOldestImages(r: GlRenderer; keepId = "") =
+  let evicted = trimImageOrder(r.imageOrder, keepId, MaxCachedImages)
+  for oldId in evicted: deleteGlImage(r.gl, r.images, oldId)
+
 proc registerImages*(r: GlRenderer; assets: openArray[ImageAsset]) =
   ## Startup path: replaces the whole texture set with the baked assets.
   replaceAllImages(r.gl, r.images, assets, r.linearOn)
+  r.imageOrder.setLen(0)
+  for a in assets:
+    if a.id in r.images: r.imageOrder.add(a.id)
+  r.evictOldestImages()
 
 proc registerImageRgba*(r: GlRenderer; id: string; w, h: int32; rgba: openArray[uint8]) =
   ## Incremental upload (icons, thumbnails, frames): creates the texture or
   ## updates it in place when the size is unchanged. Invalid input ignored.
+  ## Bounded cache evicts the oldest entry beyond MaxCachedImages.
   uploadRgbaImage(r.gl, r.images, id, w, h, rgba, r.linearOn)
+  if id in r.images:
+    let oldpos = r.imageOrder.find(id)
+    if oldpos >= 0: r.imageOrder.delete(oldpos)
+    r.imageOrder.add(id)
+    r.evictOldestImages(keepId = id)
 
 proc removeImage*(r: GlRenderer; id: string) =
   ## Deletes one registered texture (e.g. an evicted thumbnail).
   deleteGlImage(r.gl, r.images, id)
+  let pos = r.imageOrder.find(id)
+  if pos >= 0: r.imageOrder.delete(pos)
 
 proc hasImage*(r: GlRenderer; id: string): bool =
   id in r.images
@@ -286,7 +304,8 @@ proc destroy*(r: GlRenderer) =
     r.surfaceMsaaW = 0; r.surfaceMsaaH = 0; r.surfaceMsaaSamples = 0'i32
   for _, info in uncheckedBorrow(r.images): (var tid = info.texId; r.gl.deleteTextures(1, addr tid))
   for _, info in uncheckedBorrow(r.emojiTex): (var tid = info.texId; r.gl.deleteTextures(1, addr tid))
-  r.images.clear(); r.emojiTex.clear(); r.emojiOrder.setLen(0)
+  r.images.clear(); r.imageOrder.setLen(0); r.emojiTex.clear(); r.emojiOrder.setLen(0)
+  r.vboCaps.clear()
   r.clipUniformIdx.clear(); r.bandClearBuf.setLen(0)
   r.gl.deleteTextures(1, addr r.atlasTex); r.atlasTex = 0'u32
   for f in [addr r.rectVbo, addr r.shadowVbo, addr r.gradVbo, addr r.imageVbo, addr r.textVbo, addr r.pathVbo]:

@@ -203,7 +203,9 @@ proc emitNodeFromWidget(ln: LaidOutNode; theme: ThemeData; ownerScope, curClip, 
       n.form = FormControlSpec(checked: w.checked, accentColor: if w.accentColor.a > 0'u8: w.accentColor else: theme.accent)
     elif w.kind == wkTable:
       n.table = w.tableSpec
-      n.tableState = TableState(selectedRow: NoRow, hoveredRow: NoRow, sortCol: -1'i32)
+      let initSel = if w.selectedIndex > 0'i32: w.selectedIndex - 1'i32 else: NoRow
+      n.tableState = TableState(selectedRow: initSel, hoveredRow: NoRow, sortCol: -1'i32,
+                                resizingCol: -1'i32)
     elif w.kind == wkTextArea:
       n.textArea = w.textAreaSpec
       n.text = w.text
@@ -242,16 +244,18 @@ proc emitNodeFromWidget(ln: LaidOutNode; theme: ThemeData; ownerScope, curClip, 
     elif w.kind == wkScene3D: (n.scene3d = w.scene3d; n.hasScene3d = true)
     if w.kind == wkSelectableText:
       n.readOnly = true ## AUDIT §5.2: selectable, not editable
-    if w.kind == wkAppBar:
-      n.dragRegion = true ## CSD: drag the window by its app bar (Wayland)
+    if w.kind == wkAppBar or w.dragRegion:
+      n.dragRegion = true ## CSD: drag the window by its app bar / drag region (all platforms)
     if nKind in {nkButton, nkTextInput, nkCheckbox, nkRadio, nkSelect, nkSlider,
-                 nkSwitch, nkViewport, nkTable, nkTextArea, nkProgress}:
-      n.transitions = defaultWidgetTransitions()
+                 nkSwitch, nkViewport, nkTable, nkTextArea, nkProgress} or
+       w.kind == wkCard:
+      n.transitions = defaultWidgetTransitions(theme.motionNormal)
     ## AUDIT §5.2: overlay surfaces wire the core OverlaySpec system
     ## (backdrop scrim, slide/scale entrance, Esc/outside-click metadata).
-    let ov = overlaySpecFor(w)
+    let ov = overlaySpecFor(w, theme)
     if ov.kind != okNone:
       n.overlay = ov
+      n.transitions = defaultWidgetTransitions(theme.motionSlow)
       n.overlayInitialOpen = overlayInitialOpenFor(w, ln.autoId, retained)
     outNodes.add(n)
     if w.kind == wkExpansionTile and ln.children.len > 0:

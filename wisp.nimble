@@ -1,5 +1,5 @@
 # Package
-version       = "0.1.0"
+version       = "0.2.0"
 author        = "Emiliano M. Silva"
 description   = "Native compiled GUI library for Nimony (Nim 3) with retained JSON widget schema support. Renamed from shapeshifter_nim / shapeshifter; focus shifted from Nim 2.4 to Nimony 6.0.0+."
 license       = "MIT"
@@ -30,3 +30,8 @@ task check_backends, "Typecheck all Layer 3 backend modules under Nimony strict 
 
 task test_umbrella, "Run the headless wisp umbrella smoke test via Nimony":
   exec "nimony c -r tests/test_package_umbrella.nim"
+
+task llm_smoke, "Validate LLM catalog/guide template and headless snapshot loop":
+  exec "nimony c -r tools/ui_lint.nim"
+  exec "nimony check --fullCheck templates/llm_app.nim"
+  exec "nimony c -r src/app/ui_snapshot_main.nim build/ui_snapshot.ppm"

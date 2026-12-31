@@ -153,7 +153,7 @@ proc queryOsAppearance*(): OsAppearance =
     # Registry: HKCU ...\Themes\Personalize AppsUseLightTheme (DWORD).
     var sub = utf8ToUtf16Le("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
     var valName = utf8ToUtf16Le("AppsUseLightTheme")
-    var hkey: pointer = nil
+    var hkey = cast[pointer](nil)
     let hkcu = cast[pointer](cast[int64](cast[int32](0x80000001'i32)))
     if winRegOpenKeyExW(hkcu, addr sub[0], 0'u32, 0x20019'u32, addr hkey) == 0 and hkey != nil:
       var typ: uint32 = 0'u32

@@ -404,6 +404,7 @@ proc runNativeOsP11Tests*() =
   testAuditHardeningRegressions()
   testNativeAbisAndHelpers()
   testWaylandAndPopupHelpers()
+  testWindowChromeHelpers()
   testWaylandKeyRepeatAndClipboardPump()
   testCursorFallbackAndKeyMapping()
   testAtspiExporterDispatch()

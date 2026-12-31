@@ -12,6 +12,23 @@ export reconciler_state
 include ./reconciler_overlay_inc
 include ./reconciler_emit_inc
 
+proc layoutWithRetained(root: Widget; winW, winH: float32;
+                         retained: var RetainedStateStore; measure: TextMeasurer;
+                         store: I18nStore; bakedScreens: Table[string, ScreenIR];
+                         rootPath, ownerScope: string; theme: ThemeData;
+                         direction: LayoutDirection; textScale: float32;
+                         metrics: nil TextMetricsMeasurer): LaidOutNode {.raises.} =
+  if needsRetainedWidgetPrep(root, retained, direction, textScale):
+    let prepared = prepareRetainedWidgets(root, retained, ownerScope, theme, direction, textScale)
+    markTreeRetainedSeen(prepared, rootPath, ownerScope, retained)
+    result = layoutWidgetTree(prepared, tight(winW, winH), measure, store, bakedScreens, rootPath,
+                              metrics = metrics, retained = addr retained, direction = direction)
+  else:
+    ensureRetainedStates(root, retained, ownerScope, theme)
+    markTreeRetainedSeen(root, rootPath, ownerScope, retained)
+    result = layoutWidgetTree(root, tight(winW, winH), measure, store, bakedScreens, rootPath,
+                              metrics = metrics, retained = addr retained, direction = direction)
+
 proc reconcileAndLayout*(root: Widget; winW, winH: float32; retained: var RetainedStateStore;
                          outNodes: var seq[InteractiveNode]; inputState: var UiInputState;
                          events: var seq[UiEvent]; measure: TextMeasurer;
@@ -32,15 +49,9 @@ proc reconcileAndLayout*(root: Widget; winW, winH: float32; retained: var Retain
   if ts != 1.0'f32 and ts > 0.0'f32:
     effTheme.fontSizeBase = max(1.0'f32, effTheme.fontSizeBase * ts)
     effTheme.fontSizeTitle = max(1.0'f32, effTheme.fontSizeTitle * ts)
-  let preparedRoot = prepareRetainedWidgets(root, retained, ownerScope, effTheme,
-                                            scope.direction, ts)
-  ## AUDIT IMP-07: mark every widget-tree id as live before the sweep, so only
-  ## ids that left the tree are collected (hidden/offstage/route state kept).
-  markTreeRetainedSeen(preparedRoot, rootPath, ownerScope, retained)
-
-  let laid = layoutWidgetTree(preparedRoot, tight(winW, winH), measure, store, bakedScreens, rootPath,
-                              metrics = metrics, retained = addr retained,
-                              direction = scope.direction)
+  let laid = layoutWithRetained(root, winW, winH, retained, measure, store,
+                                bakedScreens, rootPath, ownerScope, effTheme,
+                                scope.direction, ts, metrics)
   outNodes.setLen(0)
   emitNodeFromWidget(laid, effTheme, ownerScope, "", "", retained, store, bakedScreens, outNodes, layoutRects)
 

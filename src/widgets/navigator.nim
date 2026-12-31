@@ -50,17 +50,17 @@ proc navigator*(id: string; initialRoute: string; pages: seq[Widget]): Widget =
 proc dialog*(id: string; child: Widget; title = "";
              theme = defaultDarkTheme(); open = true; triggerId = ""): Widget =
   requireWidgetId(id, "dialog")
-  let sty = withElevation(baseVisualStyle(theme, theme.bgElevated, theme.border,
-                          theme.textMain, 400'i32, 0.0'f32, 1.0'f32, theme.radiusXl), 3'i32)
+  let sty = withElevation(theme, baseVisualStyle(theme, theme.bgElevated, theme.border,
+                          theme.textMain, theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusXl), 3'i32)
   ## AUDIT §5.2: title sits ABOVE the body in a column (was painted behind
   ## the child at the same origin); the reconciler wires okModal overlay.
   var body = child
   if title.len > 0:
     var titleW = text(id = id & ":title", text = title, theme = theme)
     titleW.styleNormal.fontSize = theme.fontSizeTitle
-    titleW.styleNormal.lineHeight = theme.fontSizeTitle * 1.25'f32
-    titleW.styleNormal.fontWeight = 600'i32
-    body = column(id = id & ":col", gap = 8.0'f32, children = @[titleW, child])
+    titleW.styleNormal.lineHeight = theme.fontSizeTitle * theme.lineHeightRatio
+    titleW.styleNormal.fontWeight = theme.fontWeightSemiBold
+    body = column(id = id & ":col", gap = theme.spacingSm, children = @[titleW, child])
   Widget(id: id, kind: wkDialog, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, hasExplicitStyle: true,
          text: title, visible: true, overlayOpen: open, hasOverlayOpen: true,
@@ -69,8 +69,8 @@ proc dialog*(id: string; child: Widget; title = "";
 proc bottomSheet*(id: string; child: Widget; theme = defaultDarkTheme();
                   open = true; triggerId = ""): Widget =
   requireWidgetId(id, "bottomSheet")
-  let sty = withElevation(baseVisualStyle(theme, theme.bgElevated, theme.border,
-                          theme.textMain, 400'i32, 0.0'f32, 1.0'f32, theme.radiusLg), 2'i32)
+  let sty = withElevation(theme, baseVisualStyle(theme, theme.bgElevated, theme.border,
+                          theme.textMain, theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusLg), 2'i32)
   Widget(id: id, kind: wkBottomSheet, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, hasExplicitStyle: true,
          visible: true, overlayOpen: open, hasOverlayOpen: true,
@@ -84,7 +84,7 @@ proc popupMenu*(id: string; items: seq[string]; theme = defaultDarkTheme();
     ## AUDIT §5.2: compact menu rows (tight padding, small radius) instead
     ## of bulky pill buttons.
     var itemBtn = button(id = id & ":item:" & $i, text = item, variant = bvGhost, theme = theme)
-    let itemPad = padAll(6.0'f32)
+    let itemPad = padAll(theme.spacingSm - theme.spacingXs / 2.0'f32)
     itemBtn.styleNormal.padding = itemPad
     itemBtn.styleHover.padding = itemPad
     itemBtn.styleActive.padding = itemPad
@@ -94,9 +94,9 @@ proc popupMenu*(id: string; items: seq[string]; theme = defaultDarkTheme();
     itemBtn.styleActive.radius = theme.radiusSm
     itemBtn.styleFocus.radius = theme.radiusSm
     btns.add(itemBtn)
-  var menuCol = column(id = id & ":menu", gap = 2.0'f32, children = btns)
-  menuCol.styleNormal = withElevation(baseVisualStyle(theme, theme.bgElevated, theme.border,
-                                theme.textMain, 400'i32, 0.0'f32, 1.0'f32, theme.radiusLg), 2'i32)
+  var menuCol = column(id = id & ":menu", gap = theme.spacingXs / 2.0'f32, children = btns)
+  menuCol.styleNormal = withElevation(theme, baseVisualStyle(theme, theme.bgElevated, theme.border,
+                                theme.textMain, theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusLg), 2'i32)
   menuCol.hasExplicitStyle = true
   Widget(id: id, kind: wkPopupMenu, fixedW: -1.0'f32, fixedH: -1.0'f32,
          visible: true, overlayOpen: open, hasOverlayOpen: true,

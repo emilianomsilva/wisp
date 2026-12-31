@@ -3,12 +3,12 @@ proc overlayInitialOpenFor(w: Widget; id: string; retained: RetainedStateStore):
   elif w.hasOverlayOpen: w.overlayOpen
   else: w.kind != wkTooltip
 
-proc overlaySpecFor(w: Widget): OverlaySpec {.raises.} =
+proc overlaySpecFor(w: Widget; theme: ThemeData): OverlaySpec {.raises.} =
   result = OverlaySpec(kind: okNone, triggerId: "", closeOnClickOutside: false, closeOnEsc: false, trapFocus: false, backdropColor: Color(), openTransform: IdentityTransform, closedTransform: IdentityTransform)
   if w.kind == wkDialog:
     result = OverlaySpec(kind: okModal, triggerId: w.triggerId,
                          closeOnClickOutside: true, closeOnEsc: true,
-                         trapFocus: true, backdropColor: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: 110'u8),
+                         trapFocus: true, backdropColor: theme.overlayScrim,
                          openTransform: Transform2D(translateX: 0.0'f32, translateY: 0.0'f32,
                                                     scaleX: 1.0'f32, scaleY: 1.0'f32,
                                                     rotationRad: 0.0'f32, originX: 0.0'f32, originY: 0.0'f32),
@@ -18,7 +18,7 @@ proc overlaySpecFor(w: Widget): OverlaySpec {.raises.} =
   elif w.kind == wkBottomSheet:
     result = OverlaySpec(kind: okDrawer, triggerId: w.triggerId,
                          closeOnClickOutside: true, closeOnEsc: true,
-                         trapFocus: false, backdropColor: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: 110'u8),
+                         trapFocus: false, backdropColor: theme.overlayScrim,
                          openTransform: Transform2D(translateX: 0.0'f32, translateY: 0.0'f32,
                                                     scaleX: 1.0'f32, scaleY: 1.0'f32,
                                                     rotationRad: 0.0'f32, originX: 0.0'f32, originY: 0.0'f32),

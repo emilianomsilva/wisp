@@ -17,6 +17,12 @@ type
     hasBgColor*: bool
     bgColor*: Color
 
+  SyntaxLang* = enum
+    slNone
+    slMarkdown
+    slTypst
+    slNim
+
   TextAreaSpec* = object
     showLineNumbers*: bool
     wordWrap*: bool
@@ -24,6 +30,13 @@ type
     lineNumberBgColor*: Color
     lineNumberColor*: Color
     currentLineHighlight*: bool = false ## steady caret-line band when focused (default off: zero churn)
+    syntaxLang*: SyntaxLang
+    syntaxKeyword*: Color
+    syntaxString*: Color
+    syntaxComment*: Color
+    syntaxNumber*: Color
+    syntaxHeading*: Color
+    syntaxLink*: Color
 
   VisualLine* = object
     ## One wrapped display line of a multi-line text area (runtime-only,
@@ -62,6 +75,15 @@ type
     caretRuneIdx*: int32
     selectionAnchor*: int32
 
+  SyntaxLineCache* = object
+    ## One cached highlighter line (runtime-only): line hash + incoming/outgoing
+    ## lexer state + line-local colored runs, enabling incremental re-lex.
+    lineHash*: uint32
+    lineLen*: int32
+    stateIn*: int32
+    stateOut*: int32
+    runs*: seq[DecorationRun]
+
   TextAreaState* = object
     ## Runtime-only state owned by core/multiline_text (never serialized;
     ## zero IR schema change). decorations and the wrap cache below are
@@ -92,3 +114,12 @@ type
     wrapCacheMono*: bool
     wrapCacheWordWrap*: bool
     wrapCacheValid*: bool
+    # Syntax highlight cache (runtime-only; populated only when syntaxLang != slNone).
+    syntaxRuns*: seq[DecorationRun]
+    syntaxCacheValid*: bool
+    syntaxCacheTextBytes*: int32
+    syntaxCacheTextPtr*: uint64
+    syntaxCacheTextRevision*: int32
+    syntaxCacheLang*: int32
+    syntaxCachePaletteHash*: uint32
+    syntaxLines*: seq[SyntaxLineCache]

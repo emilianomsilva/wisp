@@ -57,12 +57,16 @@ func topTrapOverlayIdx*(index: NodeIndex; nodes: openArray[InteractiveNode];
 func topTrapOverlayIdx*(nodes: openArray[InteractiveNode]; overlays: OverlayState): int =
   topTrapOverlayIdx(buildNodeIndex(nodes), nodes, overlays)
 
-func initOverlays*(screen: ScreenIR): OverlayState =
+func initOverlays*(screen: ScreenIR; tooltipDelay = TooltipHoverDelaySec;
+                   tooltipDismiss = 0.0'f32): OverlayState =
   result = OverlayState(
     openIds: @[],
     prevFocusByOverlay: initTable[string, string](),
     hoverTriggerId: "",
-    hoverElapsed: 0.0'f32
+    hoverElapsed: 0.0'f32,
+    hoverLeaveElapsed: 0.0'f32,
+    tooltipDelay: tooltipDelay,
+    tooltipDismiss: tooltipDismiss
   )
   for n in screen.nodes:
     if n.overlay.kind != okNone and n.overlayInitialOpen and n.visible:

@@ -14,6 +14,9 @@ type
     prevFocusByOverlay*: Table[string, string]
     hoverTriggerId*: string
     hoverElapsed*: float32
+    hoverLeaveElapsed*: float32
+    tooltipDelay*: float32
+    tooltipDismiss*: float32
 
 include ./overlay_queries_inc
 proc setFocus(input: var UiInputState; newId: string; events: var seq[UiEvent]) =
@@ -208,6 +211,7 @@ proc updateTooltips(screen: ScreenIR; overlays: var OverlayState;
   if input.hoveredId != overlays.hoverTriggerId:
     overlays.hoverTriggerId = input.hoveredId
     overlays.hoverElapsed = 0.0'f32
+    overlays.hoverLeaveElapsed = 0.0'f32
   elif overlays.hoverTriggerId.len > 0:
     overlays.hoverElapsed += dt
 
@@ -216,13 +220,19 @@ proc updateTooltips(screen: ScreenIR; overlays: var OverlayState;
       continue
     let onTrigger = input.hoveredId == n.overlay.triggerId
     let onTooltip = input.hoveredId == n.id
-    if onTrigger and overlays.hoverElapsed >= TooltipHoverDelaySec and not overlays.isOverlayOpen(n.id):
+    if onTrigger or onTooltip: overlays.hoverLeaveElapsed = 0.0'f32
+    if onTrigger and overlays.hoverElapsed >= overlays.tooltipDelay and not overlays.isOverlayOpen(n.id):
       openOverlay(overlays, screen.nodes, n.id, input, events)
     elif not onTrigger and not onTooltip and overlays.isOverlayOpen(n.id):
-      closeOverlay(overlays, screen.nodes, n.id, input, events)
+      if overlays.tooltipDismiss <= 0.0'f32:
+        closeOverlay(overlays, screen.nodes, n.id, input, events)
+      else:
+        overlays.hoverLeaveElapsed += dt
+        if overlays.hoverLeaveElapsed >= overlays.tooltipDismiss:
+          closeOverlay(overlays, screen.nodes, n.id, input, events)
 
 func hasPendingTooltip*(screen: ScreenIR; overlays: OverlayState): bool =
-  if overlays.hoverTriggerId.len == 0 or overlays.hoverElapsed >= TooltipHoverDelaySec:
+  if overlays.hoverTriggerId.len == 0 or overlays.hoverElapsed >= overlays.tooltipDelay:
     return false
   for n in screen.nodes:
     if n.overlay.kind == okTooltip and n.overlay.triggerId == overlays.hoverTriggerId and

@@ -21,11 +21,63 @@ func pickEdgeColor*(px, py, hw, hh: float32; ew: EdgeInsets; ec: EdgeColors): Co
     let d = (px + hw) / ew.left
     if d < bestD: result = ec.left
 
+func isIntegralF(v: float32): bool {.inline.} =
+  abs(v - round(v)) < 0.001'f32
+
 proc rasterRect*(surf: var SoftwareSurface; clip: SoftClip; rect: Rect; radii: CornerRadii;
                 edges: EdgeInsets; fill: Color; ec: EdgeColors; blend: int32 = 0'i32) =
   let hw = rect.w * 0.5'f32; let hh = rect.h * 0.5'f32
   if hw <= 0.0'f32 or hh <= 0.0'f32: return
   let hasBorder = edges.top > 0.0'f32 or edges.right > 0.0'f32 or edges.bottom > 0.0'f32 or edges.left > 0.0'f32
+  let hasRadii = radii.topLeft > 0.0'f32 or radii.topRight > 0.0'f32 or
+                 radii.bottomRight > 0.0'f32 or radii.bottomLeft > 0.0'f32
+  ## Fast path for pixel-aligned square fills under a rectangular clip: avoids
+  ## per-pixel SDF+AA math for the common background/card/surface rects while
+  ## preserving identical output (integral edges have no AA band).
+  if not hasBorder and not hasRadii and not clip.hasRadii and clip.rounded.len == 0 and
+     fill.a > 0'u8 and isIntegralF(rect.x) and isIntegralF(rect.y) and
+     isIntegralF(rect.w) and isIntegralF(rect.h):
+    let cbF = clipBounds(clip, surf.width, surf.height)
+    let fx0 = max(cbF.x0, int32(round(rect.x)))
+    let fy0 = max(cbF.y0, int32(round(rect.y)))
+    let fx1 = min(cbF.x1, int32(round(rect.x + rect.w)))
+    let fy1 = min(cbF.y1, int32(round(rect.y + rect.h)))
+    if fx1 <= fx0 or fy1 <= fy0: return
+    if blend == 0'i32 and fill.a == 255'u8:
+      let rowBytes = int(fx1 - fx0) * 4
+      var rowTemplate = newSeq[uint8](rowBytes)
+      var k = 0
+      while k < rowBytes:
+        rowTemplate[k] = fill.r; rowTemplate[k + 1] = fill.g
+        rowTemplate[k + 2] = fill.b; rowTemplate[k + 3] = fill.a
+        k += 4
+      var yy = fy0
+      while yy < fy1:
+        let off = (int(yy) * int(surf.width) + int(fx0)) * 4
+        copyMem(addr surf.rgba[off], addr rowTemplate[0], rowBytes)
+        inc yy
+      return
+    if fill.a == 255'u8:
+      let fa = 1.0'f32
+      var yy = fy0
+      while yy < fy1:
+        var xx = fx0
+        while xx < fx1:
+          surf.rgba.blendPxMode(surf.width, xx, yy, float32(fill.r), float32(fill.g),
+                                float32(fill.b), fa, blend)
+          inc xx
+        inc yy
+      return
+    let fa = float32(fill.a) / 255.0'f32
+    var yy = fy0
+    while yy < fy1:
+      var xx = fx0
+      while xx < fx1:
+        surf.rgba.blendPxMode(surf.width, xx, yy, float32(fill.r), float32(fill.g),
+                              float32(fill.b), fa, blend)
+        inc xx
+      inc yy
+    return
   let innerHalfW = max(0.0'f32, hw - (edges.left + edges.right) * 0.5'f32)
   let innerHalfH = max(0.0'f32, hh - (edges.top + edges.bottom) * 0.5'f32)
   let shiftX = (edges.left - edges.right) * 0.5'f32; let shiftY = (edges.top - edges.bottom) * 0.5'f32
@@ -40,13 +92,35 @@ proc rasterRect*(surf: var SoftwareSurface; clip: SoftClip; rect: Rect; radii: C
   let x0 = max(cb.x0, int32(floor(rect.x - 1.0'f32))); let x1 = min(cb.x1, int32(ceil(rect.x + rect.w + 1.0'f32)))
   let y0 = max(cb.y0, int32(floor(rect.y - 1.0'f32))); let y1 = min(cb.y1, int32(ceil(rect.y + rect.h + 1.0'f32)))
   let cx = rect.x + hw; let cy = rect.y + hh
+  let clipSimple = not clip.hasRadii and clip.rounded.len == 0
+  let coreShiftX = if hasBorder: shiftX else: 0.0'f32
+  let coreShiftY = if hasBorder: shiftY else: 0.0'f32
+  let coreBaseHW = if hasBorder: innerHalfW else: hw
+  let coreBaseHH = if hasBorder: innerHalfH else: hh
+  let coreRad = if hasBorder:
+                  max(max(inRad.topLeft, inRad.topRight), max(inRad.bottomRight, inRad.bottomLeft))
+                else:
+                  max(max(radii.topLeft, radii.topRight), max(radii.bottomRight, radii.bottomLeft))
+  ## Keep a 0.5px margin so core pixels are strictly past the AA band of both
+  ## the outer shape and (when present) the border's inner edge.
+  let coreHW = max(0.0'f32, coreBaseHW - min(coreRad, min(coreBaseHW, coreBaseHH)) - 0.5'f32)
+  let coreHH = max(0.0'f32, coreBaseHH - min(coreRad, min(coreBaseHW, coreBaseHH)) - 0.5'f32)
+  let fillA01 = float32(fill.a) / 255.0'f32
   for y in y0 ..< y1:
     let py = (float32(y) + 0.5'f32) - cy
+    let inCoreY = coreHW > 0.0'f32 and coreHH > 0.0'f32 and abs(py - coreShiftY) <= coreHH
     for x in x0 ..< x1:
       let px = (float32(x) + 0.5'f32) - cx
+      ## Interior pixels (inside every rounded corner and the border ring)
+      ## have full coverage with no AA; skip SDF + smoothstep + clip-mask.
+      if clipSimple and inCoreY and abs(px - coreShiftX) <= coreHW:
+        surf.rgba.blendPxMode(surf.width, x, y, float32(fill.r), float32(fill.g),
+                              float32(fill.b), fillA01, blend)
+        continue
       let d = sdBox4(px, py, hw, hh, radii)
       var outerA = 1.0'f32 - smoothstep01(-0.5'f32, 0.5'f32, d)
-      outerA *= clipMaskAt(clip, float32(x) + 0.5'f32, float32(y) + 0.5'f32)
+      if not clipSimple:
+        outerA *= clipMaskAt(clip, float32(x) + 0.5'f32, float32(y) + 0.5'f32)
       if outerA <= 0.001'f32: continue
       var colR = float32(fill.r); var colG = float32(fill.g); var colB = float32(fill.b)
       var colA = float32(fill.a) / 255.0'f32
@@ -67,7 +141,7 @@ proc rasterRect*(surf: var SoftwareSurface; clip: SoftClip; rect: Rect; radii: C
 
 proc rasterShadow*(surf: var SoftwareSurface; clip: SoftClip; shadowRect: Rect; rad: CornerRadii;
                   offX, offY, blurRadius, spreadRadius: float32; col: Color; inset = false) =
-  if shadowRect.w <= 0.0'f32 or shadowRect.h <= 0.0'f32: return
+  if shadowRect.w <= 0.0'f32 or shadowRect.h <= 0.0'f32 or col.a == 0'u8: return
   let bw = max(1.0'f32, shadowRect.w + spreadRadius * 2.0'f32)
   let bh = max(1.0'f32, shadowRect.h + spreadRadius * 2.0'f32)
   let hw = bw * 0.5'f32; let hh = bh * 0.5'f32

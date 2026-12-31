@@ -30,7 +30,13 @@ type
     keyQueue*: seq[TextInputEvent]
     keyHead*: int
     lastMouseX*, lastMouseY*: float32
+    mouseDown*, moveStarted*, resizing*, grabReleasePending*: bool
+    pressRootX*, pressRootY*: int32
     lastNs*: int64
+    softwareMode*: bool
+    softGc*, softImage*: nil pointer
+    softBuf*: seq[uint8]
+    softW*, softH*: int32
     auxWin*: XWindow
     auxW*, auxH*: int32
     auxDirty*, auxClosed*, f12Pressed*: bool

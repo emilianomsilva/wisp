@@ -25,14 +25,14 @@ proc rasterizeHintedGlyphId*(h: FtHinter; faceIdx: int; glyphId: uint32;
   var transformSet = false
   if (phase > 0'i32 or h.wantShear) and h.setTransform != nil:
     let xy = if h.wantShear: clong(0.22 * 65536.0) else: 0
-    var mat = FtMatrixObj(xx: 1 shl 16, xy: xy, yx: 0, yy: 1 shl 16)
-    var delta = FtVectorObj(x: clong(phase) * 16, y: 0)
+    var mat = FtMatrixObj(xx: clong(1 shl 16), xy: xy, yx: clong(0), yy: clong(1 shl 16))
+    var delta = FtVectorObj(x: clong(phase) * clong(16), y: clong(0))
     h.setTransform(face, addr mat, addr delta)
     transformSet = true; h.lastDidShear = h.wantShear
   defer:
     if transformSet:
-      var ident2 = FtMatrixObj(xx: 1 shl 16, xy: 0, yx: 0, yy: 1 shl 16)
-      var zero = FtVectorObj(x: 0, y: 0)
+      var ident2 = FtMatrixObj(xx: clong(1 shl 16), xy: clong(0), yx: clong(0), yy: clong(1 shl 16))
+      var zero = FtVectorObj(x: clong(0), y: clong(0))
       h.setTransform(face, addr ident2, addr zero)
   let faceHdr = cast[ptr FtFaceRecHeader](face)
   let loadFlags = (if lcd: FtLoadTargetLcd else: h.hintLoad) or FtLoadColor

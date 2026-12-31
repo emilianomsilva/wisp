@@ -10,27 +10,19 @@ export image_webp.isWebpBytes, image_webp.decodeWebpBytes
 const
   VendorDirImg = "src" / "vendor"
 
-{.passC: "-Isrc/vendor".}
-{.emit: """
-#define STB_IMAGE_IMPLEMENTATION
-#define STBI_ONLY_PNG
-#define STBI_ONLY_JPEG
-#define STBI_ONLY_GIF
-#define STBI_NO_STDIO
-#include "stb_image.h"
-""".}
+{.compile: "${path}/../vendor/stb_image_impl.c".}
 
 # unsigned char *stbi_load_from_memory(stbi_uc const *buffer, int len, int *x, int *y, int *channels_in_file, int desired_channels);
 proc stbiLoadFromMemory(buffer: ptr uint8; length: cint;
                         x, y, channelsInFile: ptr cint;
-                        desiredChannels: cint): ptr uint8 {.importc: "stbi_load_from_memory", header: "stb_image.h".}
+                        desiredChannels: cint): ptr uint8 {.importc: "stbi_load_from_memory", header: "${path}/../vendor/stb_image.h".}
 
 # void stbi_image_free(void *retval_from_stbi_load);
-proc stbiImageFree(retval: pointer) {.importc: "stbi_image_free", header: "stb_image.h".}
+proc stbiImageFree(retval: pointer) {.importc: "stbi_image_free", header: "${path}/../vendor/stb_image.h".}
 
 # int stbi_info_from_memory(stbi_uc const *buffer, int len, int *x, int *y, int *comp);
 proc stbiInfoFromMemory(buffer: ptr uint8; length: cint;
-                        x, y, comp: ptr cint): cint {.importc: "stbi_info_from_memory", header: "stb_image.h".}
+                        x, y, comp: ptr cint): cint {.importc: "stbi_info_from_memory", header: "${path}/../vendor/stb_image.h".}
 
 const MaxImagePixels* = 64_000_000'i64 ## hard decode cap (audit hardening)
 

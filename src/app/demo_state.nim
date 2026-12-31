@@ -5,6 +5,7 @@ import std/[strutils, tables]
 import contracts/[draw_cmd, events, geometry, i18n_types, nodes, style]
 import core/[anchor_solver, animator, i18n, interaction, ir_loader,
              overlay, text_input, text_utf8, virtual_list]
+import ./runtime_state
 
 type
   DemoTab* = enum
@@ -201,6 +202,42 @@ proc initDemoApp*(irJson, enJson, ptJson: string): DemoApp {.raises.} =
   result.refreshButtonHighlights()
   result.animator = initAnimator(result.screen, result.overlays.openIds)
   result.refreshStatusLabel()
+
+proc restoreDemoState*(app: var DemoApp; st: AppState) {.raises.} =
+  if st == nil: return
+  let tab = int32(st.stateGetInt("ui.tab", int64(ord(app.activeTab))))
+  if tab >= 0 and tab <= ord(dtSettings): app.activeTab = DemoTab(tab)
+  let loc = st.stateGet("locale", "")
+  if loc.len > 0 and loc != app.i18n.activeLocale:
+    app.i18n.activeLocale = loc
+    applyLocale(app.screen, app.i18n)
+  app.exportCounter = int32(st.stateGetInt("ui.exportCounter", int64(app.exportCounter)))
+  let sIdx = findNodeIndex(app.screen.nodes, "searchBox")
+  if sIdx >= 0:
+    let q = st.stateGet("ui.search", "")
+    if q.len > 0:
+      app.screen.nodes[sIdx].text = q
+      let rl = int32(utf8RuneCount(q))
+      app.screen.nodes[sIdx].caretRuneIdx = rl
+      app.screen.nodes[sIdx].selectionAnchor = rl
+  let sel = int32(st.stateGetInt("ui.selectedRow", -1))
+  app.applyFilter(resetScroll = true)
+  let vpIdx = findNodeIndex(app.screen.nodes, "itemList")
+  if vpIdx >= 0 and sel >= 0'i32 and sel < app.screen.nodes[vpIdx].list.itemCount:
+    app.screen.nodes[vpIdx].list.selectedIndex = sel
+  app.refreshButtonHighlights()
+  app.refreshStatusLabel()
+
+proc persistDemoState*(app: DemoApp; st: AppState) =
+  if st == nil: return
+  st.stateSetInt("ui.tab", int64(ord(app.activeTab)))
+  st.stateSet("locale", app.i18n.activeLocale)
+  st.stateSetInt("ui.exportCounter", int64(app.exportCounter))
+  let sIdx = findNodeIndex(app.screen.nodes, "searchBox")
+  st.stateSet("ui.search", if sIdx >= 0: app.screen.nodes[sIdx].text else: "")
+  let vpIdx = findNodeIndex(app.screen.nodes, "itemList")
+  st.stateSetInt("ui.selectedRow",
+    if vpIdx >= 0: int64(app.screen.nodes[vpIdx].list.selectedIndex) else: -1'i64)
 
 proc stepAppFrame*(app: var DemoApp; keyEv: TextInputEvent; clipboard: ClipboardOps;
                    measure: TextMeasurer; dt: float32): tuple[localeChanged, needsRedraw: bool] {.raises.} =

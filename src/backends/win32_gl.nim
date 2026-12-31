@@ -23,7 +23,7 @@ when defined(windows):
       if setCtx != nil: discard setCtx(-4) # PER_MONITOR_AWARE_V2
       unloadLib(u32)
 
-  proc setupWglCoreContext*(hdc: HDC): HGLRC =
+  proc setupWglCoreContext*(hdc: HDC): HGLRC {.raises.} =
     var pfd = PIXELFORMATDESCRIPTOR(
       nSize: uint16(sizeof(PIXELFORMATDESCRIPTOR)), nVersion: 1'u16,
       dwFlags: PfdDrawToWindow or PfdSupportOpengl or PfdDoublebuffer,
@@ -31,21 +31,22 @@ when defined(windows):
     )
     let fmt = winChoosePixelFormat(hdc, addr pfd)
     if fmt == 0 or winSetPixelFormat(hdc, fmt, addr pfd) == 0:
-      raise newException(IOError, "Win32 SetPixelFormat failed.")
+      raise IOError
     let tmpCtx = wglCreateContext(hdc)
     if tmpCtx == nil or wglMakeCurrent(hdc, tmpCtx) == 0:
       if tmpCtx != nil: discard wglDeleteContext(tmpCtx)
-      raise newException(IOError, "Win32 initial wglCreateContext failed.")
+      raise IOError
     let createArb = cast[WglCreateContextAttribsArbProc](wglGetProcAddress("wglCreateContextAttribsARB".cstring))
     if createArb == nil:
       discard wglDeleteContext(tmpCtx)
-      raise newException(IOError, "wglCreateContextAttribsARB unavailable.")
+      raise IOError
     var attrs = [WglContextMajorArb, 3, WglContextMinorArb, 3, WglContextProfileMaskArb, WglContextCoreProfileBitArb, 0.cint]
-    let coreCtx = createArb(hdc, nil, addr attrs[0])
+    let noShare = cast[HGLRC](nil)
+    let coreCtx = createArb(hdc, noShare, addr attrs[0])
     if coreCtx == nil or wglMakeCurrent(hdc, coreCtx) == 0:
       if coreCtx != nil: discard wglDeleteContext(coreCtx)
       discard wglDeleteContext(tmpCtx)
-      raise newException(IOError, "Failed to create OpenGL 3.3 Core WGL context.")
+      raise IOError
     discard wglDeleteContext(tmpCtx)
     let swapExt = cast[WglSwapIntervalExtProc](wglGetProcAddress("wglSwapIntervalEXT".cstring))
     if swapExt != nil: discard swapExt(1.cint)

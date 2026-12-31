@@ -2,15 +2,21 @@
 ## Layer 3 (backends): imports contracts/*, cocoa_abi, and std/* ONLY.
 
 when defined(macosx):
-  import std/[dynlib, math, times]
+  import std/[dynlib, math, strutils, times]
   import contracts/[events, i18n_types, nodes, style]
-  import ./[cocoa_abi, platform_common]
+  import ./[app_icon_data, cocoa_abi, platform_common]
 
   type
     CocoaPlatform* = ref object
       nsApp*, nsWin*, nsView*, glCtx*: ObcId
       dpiScale*: float32
+      minW*, minH*: int32
       closed*, f12Pressed*, mouseDown*, wasVisible*: bool
+      moveStarted*, resizing*: bool
+      resizeEdges*: uint32
+      resizeStartFrame*: NSRect
+      resizeStartMouse*: NSPoint
+      lastMouseX*, lastMouseY*: float32
       lastNs: int64
       curKind: CursorKind
       lastHoverIdx: int
@@ -30,10 +36,26 @@ when defined(macosx):
   proc nsString(s: string): ObcId =
     objcMsg1Ptr(objcGetClass("NSString".cstring), selRegisterName("stringWithUTF8String:".cstring), s.cstring)
 
+  proc applyDefaultIconCocoa(app: ObcId) =
+    if app == nil: return
+    var png = wispIconPng()
+    if png.len == 0: return
+    let bytes = cast[pointer](toCString(png))
+    let data = objcMsgPtrU64(objcGetClass("NSData".cstring),
+                             selRegisterName("dataWithBytes:length:".cstring),
+                             bytes, uint64(png.len))
+    if data == nil: return
+    let img = objcMsg1Ptr(objcMsg0(objcGetClass("NSImage".cstring),
+                                   selRegisterName("alloc".cstring)),
+                          selRegisterName("initWithData:".cstring), data)
+    if img != nil:
+      discard objcMsg1Ptr(app, selRegisterName("setApplicationIconImage:".cstring), img)
+
   proc initCocoaPlatform*(title: string; width, height, minW, minH: int32; hidden = false): CocoaPlatform =
     discard loadLib(CocoaFw); discard loadLib(NsGlFw)
     let app = objcMsg0(objcGetClass("NSApplication".cstring), selRegisterName("sharedApplication".cstring))
     discard objcMsg1U64(app, selRegisterName("setActivationPolicy:".cstring), 0'u64)
+    applyDefaultIconCocoa(app)
     let rect = NSRect(origin: NSPoint(x: 100.0, y: 100.0), size: NSSize(w: float64(width), h: float64(height)))
     let winAlloc = objcMsg0(objcGetClass("NSWindow".cstring), selRegisterName("alloc".cstring))
     let win = objcMsgWinInit(winAlloc, selRegisterName("initWithContentRect:styleMask:backing:defer:".cstring),
@@ -42,17 +64,17 @@ when defined(macosx):
     discard objcMsgSize(win, selRegisterName("setMinSize:".cstring), NSSize(w: float64(minW), h: float64(minH)))
     let view = objcMsg0(win, selRegisterName("contentView".cstring))
     if win == nil or view == nil:
-      raise newException(IOError, "Cocoa NSWindow/contentView creation failed.")
+      raise IOError
     discard objcMsg1U64(view, selRegisterName("setWantsBestResolutionOpenGLSurface:".cstring), 1'u64)
     let pAttrs = CocoaPixelFormatAttrs
     let pfAlloc = objcMsg0(objcGetClass("NSOpenGLPixelFormat".cstring), selRegisterName("alloc".cstring))
     let pf = objcMsg1Ptr(pfAlloc, selRegisterName("initWithAttributes:".cstring), unsafeAddr pAttrs[0])
     if pf == nil:
-      raise newException(IOError, "Cocoa NSOpenGLPixelFormat creation failed.")
+      raise IOError
     let ctxAlloc = objcMsg0(objcGetClass("NSOpenGLContext".cstring), selRegisterName("alloc".cstring))
     let glCtx = objcMsg2Ptr(ctxAlloc, selRegisterName("initWithFormat:shareContext:".cstring), pf, nil)
     if glCtx == nil:
-      raise newException(IOError, "Cocoa OpenGL 3.2+ context creation failed.")
+      raise IOError
     discard objcMsg1Ptr(glCtx, selRegisterName("setView:".cstring), view)
     ## AUDIT Tier 3: enable VSync (was never set — tearing + busy flushBuffer).
     discard objcMsg1U64(glCtx, selRegisterName("setSwapInterval:".cstring), 1'u64)
@@ -63,8 +85,53 @@ when defined(macosx):
     let sc = clamp(float32(objcMsgGetF64(win, selRegisterName("backingScaleFactor".cstring))), 1.0'f32, 4.0'f32)
     result = CocoaPlatform(
       nsApp: app, nsWin: win, nsView: view, glCtx: glCtx,
-      dpiScale: sc, lastNs: int64(epochTime() * 1e9)
+      dpiScale: sc, minW: minW, minH: minH,
+      lastNs: int64(epochTime() * 1e9)
     )
+
+  proc nsMouseLocation(): NSPoint =
+    ## Current mouse position in screen coordinates (bottom-left origin).
+    objcMsgGetPt(objcGetClass("NSEvent".cstring), selRegisterName("mouseLocation".cstring))
+
+  proc cocoaApplyDrag(p: CocoaPlatform) =
+    ## Advances a pointer-tracked move/resize using the live screen mouse.
+    if p == nil or p.nsWin == nil: return
+    if not p.moveStarted and not p.resizing: return
+    let loc = nsMouseLocation()
+    let dx = loc.x - p.resizeStartMouse.x
+    let dy = loc.y - p.resizeStartMouse.y
+    let f = p.resizeStartFrame
+    if p.moveStarted:
+      discard objcMsgWinSetFrame(p.nsWin, selRegisterName("setFrame:display:".cstring),
+        NSRect(origin: NSPoint(x: f.origin.x + dx, y: f.origin.y + dy), size: f.size), 1'u64)
+    elif p.resizing:
+      let s = float64(max(1.0'f32, p.dpiScale))
+      let minW = max(1.0, float64(p.minW) * s)
+      let minH = max(1.0, float64(p.minH) * s)
+      let r = resizedFrame(f.origin.x, f.origin.y, f.size.w, f.size.h,
+                           p.resizeEdges, dx, dy, minW, minH)
+      discard objcMsgWinSetFrame(p.nsWin, selRegisterName("setFrame:display:".cstring),
+        NSRect(origin: NSPoint(x: r.x, y: r.y), size: NSSize(w: r.w, h: r.h)), 1'u64)
+
+  proc startWindowMoveCocoa*(p: CocoaPlatform): bool =
+    ## Starts a pointer-tracked window move from the current drag press.
+    if p == nil or p.nsWin == nil: return false
+    p.resizeStartFrame = objcMsgGetRect(p.nsWin, selRegisterName("frame".cstring))
+    p.resizeStartMouse = nsMouseLocation()
+    p.resizeEdges = 0'u32
+    p.resizing = false
+    p.moveStarted = true
+    true
+
+  proc startWindowResizeCocoa*(p: CocoaPlatform; edges: uint32): bool =
+    ## Starts a pointer-tracked frame resize along `edges` (winEdge* bits).
+    if p == nil or p.nsWin == nil or edges == 0'u32: return false
+    p.resizeStartFrame = objcMsgGetRect(p.nsWin, selRegisterName("frame".cstring))
+    p.resizeStartMouse = nsMouseLocation()
+    p.resizeEdges = edges
+    p.moveStarted = false
+    p.resizing = true
+    true
 
   proc getSizes*(p: CocoaPlatform): tuple[logicalW, logicalH, drawableW, drawableH: int32] =
     p.dpiScale = clamp(float32(objcMsgGetF64(p.nsWin, selRegisterName("backingScaleFactor".cstring))), 1.0'f32, 4.0'f32)
@@ -122,8 +189,14 @@ when defined(macosx):
       let loc = objcMsgGetPt(ev, selRegisterName("locationInWindow".cstring))
       let bounds = objcMsgGetRect(p.nsView, selRegisterName("bounds".cstring))
       input.mouseX = float32(loc.x); input.mouseY = float32(bounds.size.h - loc.y)
-      if et == 1'u64: input.mouseDown = true; input.mouseJustPressed = true
-      elif et == 2'u64: input.mouseDown = false; input.mouseJustReleased = true
+      p.lastMouseX = input.mouseX; p.lastMouseY = input.mouseY
+      if p.mouseDown and (p.moveStarted or p.resizing): cocoaApplyDrag(p)
+      if et == 1'u64:
+        input.mouseDown = true; input.mouseJustPressed = true
+        p.mouseDown = true; p.moveStarted = false; p.resizing = false
+      elif et == 2'u64:
+        input.mouseDown = false; input.mouseJustReleased = true
+        p.mouseDown = false; p.moveStarted = false; p.resizing = false
       elif et == 3'u64: input.rightMouseDown = true ## NSRightMouseDown
       elif et == 4'u64: input.rightMouseDown = false ## NSRightMouseUp
       elif et == 25'u64: ## NSOtherMouseDown (button 0 = middle)
@@ -162,6 +235,7 @@ when defined(macosx):
               if cs != nil: k.textInput = $cs
           p.keyQueue.add(k)
       discard objcMsg1Ptr(p.nsApp, selRegisterName("sendEvent:".cstring), ev)
+    if p.mouseDown and (p.moveStarted or p.resizing): cocoaApplyDrag(p)
     if p.keyHead < p.keyQueue.len:
       keyEv = p.keyQueue[p.keyHead]; inc p.keyHead; hadInput = true
       if p.keyHead >= p.keyQueue.len:
@@ -198,8 +272,25 @@ when defined(macosx):
     if p == nil or p.nsWin == nil: return
     discard objcMsg1Ptr(p.nsWin, selRegisterName("miniaturize:".cstring), nil)
 
+  proc syncCocoaWindowControls(p: CocoaPlatform; hoveredId: string;
+                               nodes: openArray[InteractiveNode]) =
+    if p == nil or not p.mouseDown or p.moveStarted or p.resizing: return
+    let bounds = objcMsgGetRect(p.nsView, selRegisterName("bounds".cstring))
+    let edges = winEdgeAt(p.lastMouseX, p.lastMouseY,
+                          float32(bounds.size.w), float32(bounds.size.h))
+    if edges != 0'u32:
+      discard startWindowResizeCocoa(p, edges)
+      return
+    if inDragRegion(nodes, hoveredId, p.lastMouseX, p.lastMouseY):
+      discard startWindowMoveCocoa(p)
+
   proc syncCursor*(p: CocoaPlatform; hoveredId: string; nodes: openArray[InteractiveNode]) =
-    let want = hoveredCursor(hoveredId, nodes, p.lastHoverIdx)
+    var want = hoveredCursor(hoveredId, nodes, p.lastHoverIdx)
+    if not p.mouseDown:
+      let bounds = objcMsgGetRect(p.nsView, selRegisterName("bounds".cstring))
+      let edges = winEdgeAt(p.lastMouseX, p.lastMouseY,
+                            float32(bounds.size.w), float32(bounds.size.h))
+      if edges != 0'u32: want = winEdgeCursor(edges)
     if want != p.curKind:
       p.curKind = want
       let cls = objcGetClass("NSCursor".cstring)
@@ -217,6 +308,7 @@ when defined(macosx):
                 of ckWait: "arrowCursor"
                 of ckCrosshair: "crosshairCursor"
       discard objcMsg0(objcMsg0(cls, selRegisterName(sel.cstring)), selRegisterName("set".cstring))
+    syncCocoaWindowControls(p, hoveredId, nodes)
 
   proc destroy*(p: CocoaPlatform) =
     if p == nil or p.nsWin == nil: return

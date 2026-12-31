@@ -110,14 +110,15 @@ proc container*(id = ""; bg = Color(); border = Color(); borderWidth = 0.0'f32; 
                 padding = EdgeInsets(); fixedW = -1.0'f32; fixedH = -1.0'f32;
                 clipChildren = false; theme = defaultDarkTheme();
                 child: Widget = Widget(visible: false)): Widget =
-  let sty = baseVisualStyle(theme, bg, border, theme.textMain, 500'i32, 0.0'f32, borderWidth, radius, EdgeInsets())
+  let sty = baseVisualStyle(theme, bg, border, theme.textMain, theme.fontWeightMedium, 0.0'f32, borderWidth, radius, EdgeInsets())
   let ch = if child.visible or child.id.len > 0 or child.children.len > 0: @[child] else: @[]
   Widget(id: id, kind: wkContainer, padding: padding, fixedW: fixedW, fixedH: fixedH,
          styleNormal: sty, hasExplicitStyle: true, clipChildren: clipChildren, visible: true, children: ch)
 
-proc divider*(id = ""; thickness = 1.0'f32; color = Color(); theme = defaultDarkTheme()): Widget =
+proc divider*(id = ""; thickness = -1.0'f32; color = Color(); theme = defaultDarkTheme()): Widget =
   let c = if color.a > 0'u8: color else: theme.border
-  let sty = baseVisualStyle(theme, c, Color(), theme.textMain, 400'i32, 12.0'f32, 0.0'f32, 0.0'f32)
-  Widget(id: id, kind: wkDivider, fixedW: -1.0'f32, fixedH: max(1.0'f32, thickness),
+  let th = if thickness >= 0.0'f32: thickness else: theme.borderWidth
+  let sty = baseVisualStyle(theme, c, Color(), theme.textMain, theme.fontWeightRegular, theme.fontSizeSm, 0.0'f32, 0.0'f32)
+  Widget(id: id, kind: wkDivider, fixedW: -1.0'f32, fixedH: max(theme.borderWidth, th),
          styleNormal: sty, hasExplicitStyle: true, visible: true)
 

@@ -4,6 +4,7 @@
 import std/[json, os, strutils, tables]
 import contracts/[draw_cmd, events, i18n_types, nodes, os_types, typography_types]
 import core/[a11y_tree, animator, flex_solver, i18n, interaction, ir_loader, overlay, text_input, virtual_list]
+import ./runtime_state
 
 type
   PendingOsAction* = enum
@@ -19,6 +20,7 @@ type
     allAssets*, allLower*: seq[string]
     droppedCount*: int
     listRows*: Table[string, seq[string]]
+    importedAssets*: seq[string]
     animator*: AnimatorState
     overlays*: OverlayState
     events*: seq[UiEvent]
@@ -94,6 +96,7 @@ proc ingestDroppedOrPickedPaths*(app: var VaultApp; paths: openArray[string]; so
     let line = "[" & sourceTag & "] " & name & ext & "  (" & clean & ")"
     app.allAssets = @[line] & app.allAssets
     app.allLower = @[toLowerAscii(line)] & app.allLower
+    app.importedAssets.add(line)
     inc added
     inc app.droppedCount
   if added > 0:
@@ -140,6 +143,47 @@ proc setHardwareBadges*(app: var VaultApp; displayText, gpuText, a11yText: strin
   app.screen.setRichPlainText("cardOsBackend", displayText)
   app.screen.setRichPlainText("cardVulkanGpu", gpuText)
   app.screen.setRichPlainText("cardA11yStatus", a11yText)
+
+proc restoreVaultState*(app: var VaultApp; st: AppState) =
+  if st == nil: return
+  app.droppedCount = int(st.stateGetInt("ui.droppedCount", 0))
+  let impCount = int(st.stateGetInt("ui.importedCount", 0))
+  if impCount > 0 and impCount <= 500:
+    var restored: seq[string] = @[]
+    for i in 0 ..< impCount:
+      let line = st.stateGet("ui.imported." & $i, "")
+      if line.len > 0:
+        restored.add(line)
+    for i in countdown(restored.len - 1, 0):
+      app.allAssets = @[restored[i]] & app.allAssets
+      app.allLower = @[toLowerAscii(restored[i])] & app.allLower
+    app.importedAssets = restored
+  let sIdx = findNodeIndex(app.screen.nodes, "searchVault")
+  if sIdx >= 0:
+    let q = st.stateGet("ui.search", "")
+    if q.len > 0:
+      app.screen.nodes[sIdx].text = q
+      let rl = utf8RuneCount(q)
+      app.screen.nodes[sIdx].caretRuneIdx = rl
+      app.screen.nodes[sIdx].selectionAnchor = rl
+  let sel = int32(st.stateGetInt("ui.selectedRow", -1))
+  app.applyVaultFilter(resetScroll = true)
+  let vpIdx = findNodeIndex(app.screen.nodes, "assetViewport")
+  if vpIdx >= 0 and sel >= 0'i32 and sel < app.screen.nodes[vpIdx].list.itemCount:
+    app.screen.nodes[vpIdx].list.selectedIndex = sel
+  app.syncA11yInspector()
+
+proc persistVaultState*(app: VaultApp; st: AppState) =
+  if st == nil: return
+  st.stateSetInt("ui.droppedCount", int64(app.droppedCount))
+  st.stateSetInt("ui.importedCount", int64(app.importedAssets.len))
+  for i, line in app.importedAssets:
+    st.stateSet("ui.imported." & $i, line)
+  let sIdx = findNodeIndex(app.screen.nodes, "searchVault")
+  st.stateSet("ui.search", if sIdx >= 0: app.screen.nodes[sIdx].text else: "")
+  let vpIdx = findNodeIndex(app.screen.nodes, "assetViewport")
+  st.stateSetInt("ui.selectedRow",
+    if vpIdx >= 0: int64(app.screen.nodes[vpIdx].list.selectedIndex) else: -1'i64)
 
 proc stepVaultFrame*(app: var VaultApp; keyEv: TextInputEvent; clipboard: ClipboardOps;
                      measure: TextMeasurer; dt: float32): bool =

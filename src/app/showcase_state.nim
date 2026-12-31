@@ -6,6 +6,7 @@ import contracts/[draw_cmd, events, geometry, i18n_types, nodes, style]
 import core/[anchor_solver, animator, bidi, i18n, interaction, ir_loader,
              multiline_text, overlay, rich_text, text_input, virtual_list]
 import ./demo_state
+import ./runtime_state
 
 type
   ShowcaseApp* = object
@@ -113,6 +114,47 @@ proc switchShowcaseLocale(app: var ShowcaseApp; locale: string; dir: LayoutDirec
   app.refreshLangHighlights()
   app.refreshShowcaseStatus()
   result = true
+
+proc restoreShowcaseState*(app: var ShowcaseApp; st: AppState) {.raises.} =
+  if st == nil: return
+  let loc = st.stateGet("locale", "")
+  if loc.len > 0 and loc != app.i18n.activeLocale:
+    app.i18n.activeLocale = loc
+    applyLocale(app.screen, app.i18n)
+  let sIdx = findNodeIndex(app.screen.nodes, "searchBox")
+  if sIdx >= 0:
+    let q = st.stateGet("ui.search", "")
+    if q.len > 0:
+      app.screen.nodes[sIdx].text = q
+      let rl = int32(utf8RuneCount(q))
+      app.screen.nodes[sIdx].caretRuneIdx = rl
+      app.screen.nodes[sIdx].selectionAnchor = rl
+  let taIdx = findNodeIndex(app.screen.nodes, "notesEditor")
+  if taIdx >= 0:
+    let note = st.stateGet("ui.notes", "")
+    if note.len > 0:
+      app.screen.nodes[taIdx].text = note
+      let rl = int32(utf8RuneCount(note))
+      app.screen.nodes[taIdx].caretRuneIdx = rl
+      app.screen.nodes[taIdx].selectionAnchor = rl
+  let sel = int32(st.stateGetInt("ui.selectedRow", -1))
+  app.applySearchFilter(resetScroll = true)
+  let vpIdx = findNodeIndex(app.screen.nodes, "itemList")
+  if vpIdx >= 0 and sel >= 0'i32 and sel < app.screen.nodes[vpIdx].list.itemCount:
+    app.screen.nodes[vpIdx].list.selectedIndex = sel
+  app.refreshLangHighlights()
+  app.refreshShowcaseStatus()
+
+proc persistShowcaseState*(app: ShowcaseApp; st: AppState) =
+  if st == nil: return
+  st.stateSet("locale", app.i18n.activeLocale)
+  let sIdx = findNodeIndex(app.screen.nodes, "searchBox")
+  st.stateSet("ui.search", if sIdx >= 0: app.screen.nodes[sIdx].text else: "")
+  let taIdx = findNodeIndex(app.screen.nodes, "notesEditor")
+  st.stateSet("ui.notes", if taIdx >= 0: app.screen.nodes[taIdx].text else: "")
+  let vpIdx = findNodeIndex(app.screen.nodes, "itemList")
+  st.stateSetInt("ui.selectedRow",
+    if vpIdx >= 0: int64(app.screen.nodes[vpIdx].list.selectedIndex) else: -1'i64)
 
 proc stepShowcaseFrame*(app: var ShowcaseApp; keyEv: TextInputEvent; clipboard: ClipboardOps;
                         measure: TextMeasurer; dt, windowW: float32): tuple[localeChanged, needsRedraw: bool] {.raises.} =

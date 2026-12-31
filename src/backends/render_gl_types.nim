@@ -62,6 +62,7 @@ type
     imageVao*, imageVbo*, textVao*, textVbo*, pathVao*, pathVbo*: GlUint
     atlasTex*: GlUint
     images*: Table[string, GlImageTex]
+    imageOrder*: seq[string]
     emojiTex*: Table[EmojiTexKey, GlImageTex]
     emojiOrder*: seq[EmojiTexKey]
     dumpFrameEnv*, srgbProbeEnv*: bool ## cached per-renderer env flags
@@ -76,6 +77,7 @@ type
     clipUniforms*: seq[tuple[prog: GlUint, u: GlClipUniforms]]
     clipUniformIdx*: Table[GlUint, int]
     bandClearBuf*: seq[uint8] ## reused atlas band-clear upload buffer
+    vboCaps*: Table[GlUint, int] ## grow-only VBO capacities
     fboPool*: seq[GlFbo]
     layerStack*: seq[GlLayerState]
     boundFbo*: GlUint
@@ -113,15 +115,63 @@ proc setClipUniforms*(r: GlRenderer; prog: GlUint) =
   r.gl.uniform2f(u.scaleLoc, r.dpiScale, r.dpiScaleY)
   r.gl.uniform2f(u.vpLoc, r.logicalW, r.logicalH)
 
-proc uploadVerts*(r: GlRenderer; target: GlEnum; data: pointer; byteCount: int) =
-  ## Dynamic stream upload via buffer orphaning + glBufferSubData when
-  ## available (avoids glBufferData sync stalls); falls back on minimal mocks.
+func nextVboCapacity*(currentBytes, neededBytes: int): int {.inline.} =
+  ## Grow-only VBO capacity policy: double high-water mark, min 256 bytes.
+  max(neededBytes, max(256, currentBytes * 2))
+
+proc trimImageOrder*(order: var seq[string]; keepId: string; cap: int): seq[string] =
+  ## Pure bounded-cache eviction policy; returns evicted ids (oldest first).
+  result = @[]
+  while order.len > cap:
+    var idx = 0
+    if order[0] == keepId and order.len > 1: idx = 1
+    let oldId = order[idx]
+    order.delete(idx)
+    if oldId != keepId: result.add(oldId)
+
+proc estimatedVramBytes*(r: GlRenderer): int64 =
+  ## Estimated GPU memory owned by this renderer: glyph atlas, VBO high-water
+  ## capacities, FBO/MSAA targets, image/emoji textures and active layers.
+  if r == nil: return 0
+  result = int64(AtlasSize) * int64(AtlasSize) * 4'i64
+  for _, cap in uncheckedBorrow(r.vboCaps):
+    result += int64(cap)
+  for _, img in uncheckedBorrow(r.images):
+    result += int64(img.w) * int64(img.h) * 4'i64 * 4'i64 div 3'i64
+  for _, img in uncheckedBorrow(r.emojiTex):
+    result += int64(img.w) * int64(img.h) * 4'i64
+  if r.surfaceFbo.fbo != 0'u32:
+    result += int64(r.surfaceFbo.w) * int64(r.surfaceFbo.h) * 4'i64
+  if r.surfaceMsaaFbo != 0'u32 and r.surfaceMsaaW > 0:
+    result += int64(r.surfaceMsaaW) * int64(r.surfaceMsaaH) * 4'i64 *
+              int64(max(1'i32, r.surfaceMsaaSamples))
+  for i in 0 ..< r.fboPool.len:
+    let f = r.fboPool[i]
+    result += int64(f.w) * int64(f.h) * 4'i64 * 2'i64
+  for i in 0 ..< r.layerStack.len:
+    let st = r.layerStack[i]
+    result += int64(st.layer.w) * int64(st.layer.h) * 4'i64 * 2'i64
+
+proc uploadVerts*(r: GlRenderer; target: GlEnum; vbo: GlUint;
+                  data: pointer; byteCount: int) =
+  ## Grow-only GPU buffer reuse: keeps a high-water capacity per VBO and only
+  ## reallocates when a batch exceeds it (no per-frame storage churn).
   if byteCount <= 0: return
-  if r.gl.bufferSubData != nil:
-    r.gl.bufferData(target, byteCount, cast[pointer](0), GlDynamicDraw)
+  let cap = r.vboCaps.getOrDefault(vbo, 0)
+  if byteCount <= cap and r.gl.bufferSubData != nil:
     r.gl.bufferSubData(target, 0, byteCount, data)
   else:
-    r.gl.bufferData(target, byteCount, data, GlDynamicDraw)
+    let newCap = nextVboCapacity(cap, byteCount)
+    r.gl.bufferData(target, newCap, cast[pointer](0), GlDynamicDraw)
+    r.vboCaps[vbo] = newCap
+    if r.gl.bufferSubData != nil:
+      r.gl.bufferSubData(target, 0, byteCount, data)
+    else:
+      r.gl.bufferData(target, byteCount, data, GlDynamicDraw)
+
+proc uploadVerts*(r: GlRenderer; target: GlEnum; data: pointer; byteCount: int) {.inline.} =
+  ## Legacy 4-arg overload for probe/layer callers with a bound VBO.
+  r.uploadVerts(target, 0'u32, data, byteCount)
 
 proc flushVerts*(r: GlRenderer; prog, vao, vbo: GlUint; uVp: GlInt;
                  data: pointer; floatCount, floatsPerVert: int) =
@@ -130,7 +180,7 @@ proc flushVerts*(r: GlRenderer; prog, vao, vbo: GlUint; uVp: GlInt;
   r.gl.uniform2f(uVp, r.logicalW, r.logicalH)
   r.setClipUniforms(prog)
   r.gl.bindVertexArray(vao); r.gl.bindBuffer(GlArrayBuffer, vbo)
-  r.uploadVerts(GlArrayBuffer, data, floatCount * sizeof(float32))
+  r.uploadVerts(GlArrayBuffer, vbo, data, floatCount * sizeof(float32))
   r.gl.drawArrays(GlTriangles, 0, GlSizei(floatCount div floatsPerVert))
 
 proc flushBuf*(r: GlRenderer; prog, vao, vbo: GlUint; uVp: GlInt;

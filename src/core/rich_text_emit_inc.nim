@@ -62,12 +62,13 @@ proc emitRichTextDrawCmds*(node: InteractiveNode; style: VisualStyle; dir: Layou
       kind: cmdText, x: textX, y: f.rect.y, lineHeight: style.lineHeight,
       text: f.text, fontSize: f.fontSize, fontWeight: fw,
       color: scaleAlpha(f.color, effOpacity), italic: f.italic, monospace: f.code,
-      letterSpacing: style.letterSpacing
+      letterSpacing: style.letterSpacing, underline: f.underline
     ))
   for (r, col) in richUlRuns:
     cmds.add(DrawCmd(
       kind: cmdRect, rect: r,
       fillColor: scaleAlpha(col, effOpacity),
-      borderColor: Trans, borderWidth: 0.0'f32, radius: 0.0'f32
+      borderColor: Trans, borderWidth: 0.0'f32, radius: 0.0'f32,
+      isTextDecoration: true
     ))
   cmds.add(DrawCmd(kind: cmdClipPop))

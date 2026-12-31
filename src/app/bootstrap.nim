@@ -5,7 +5,7 @@
 import std/[os, syncio]
 import contracts/[geometry, i18n_types, nodes, os_types]
 import core/animator
-import backends/[font_stb, font_system, icon_system, os_services]
+import backends/[font_metrics, font_stb, font_system, icon_system, os_services]
 import widgets/theme
 import ./icon_setup
 
@@ -28,10 +28,15 @@ proc initAppBootstrap*(enableHb = true): AppBootstrap =
   ## WISP_HARFBUZZ=0, and queries live OS appearance.
   when EmbedExtraFonts:
     let font = initFontEngine(BootstrapInterRegular, BootstrapInterBold)
-    discard registerEmbeddedInterWeights(font)
+    if getEnv("WISP_FULL_FONTS") == "1":
+      discard registerEmbeddedInterWeights(font)
   else:
     let font = initFontEngine(BootstrapInterRegular)
-  discard registerSystemFonts(font, preferredUiFamilies())
+  if getEnv("WISP_FULL_FONTS") == "1":
+    discard registerSystemFonts(font, preferredUiFamilies())
+  else:
+    discard registerSystemFontsMinimal(font)
+  if primaryFamilyName(font).len == 0: setPrimaryFamily(font, "Inter")
   discard registerSystemIconFont(font)
   if enableHb and getEnv("WISP_HARFBUZZ") != "0":
     discard enableHarfBuzz(font)

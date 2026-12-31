@@ -72,10 +72,12 @@ when defined(macosx):
   proc objcMsg1Ptr*(obj: ObcId; sel: ObcSel; a: pointer): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsg2Ptr*(obj: ObcId; sel: ObcSel; a, b: pointer): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsg1U64*(obj: ObcId; sel: ObcSel; a: uint64): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
+  proc objcMsgPtrU64*(obj: ObcId; sel: ObcSel; a: pointer; b: uint64): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsg1F64*(obj: ObcId; sel: ObcSel; a: float64): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsg2U64*(obj: ObcId; sel: ObcSel; a, b: uint64): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsgSize*(obj: ObcId; sel: ObcSel; s: NSSize): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsgWinInit*(obj: ObcId; sel: ObcSel; r: NSRect; mask, backing: uint64; d: uint8): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
+  proc objcMsgWinSetFrame*(obj: ObcId; sel: ObcSel; r: NSRect; flag: uint64): ObcId {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsgGetF64*(obj: ObcId; sel: ObcSel): float64 {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsgGetU64*(obj: ObcId; sel: ObcSel): uint64 {.importc: "objc_msgSend", dynlib: ObcLib.}
   proc objcMsgGetU16*(obj: ObcId; sel: ObcSel): uint16 {.importc: "objc_msgSend", dynlib: ObcLib.}

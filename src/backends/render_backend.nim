@@ -7,7 +7,7 @@ const
 
 import std/[os, strutils]
 import contracts/[draw_cmd, geometry, nodes, scene_types]
-import ./[font_stb, platform_native, render_gl]
+import ./[font_stb, platform_native, render_gl, render_software]
 when Has3DBackend:
   import ./render_gl_3d
 when HasVulkanBackend:
@@ -18,6 +18,7 @@ type
     gbAuto
     gbOpenGl
     gbVulkan
+    gbSoftware
 
   RenderBackend* = ref object
     activeKind*: GpuBackendKind
@@ -31,11 +32,15 @@ type
       vk*: nil VulkanRenderer
       vk3d*: nil Vulkan3DRenderer
     lastW*, lastH*: int32
+    swFont*: nil FontEngine
+    swPixels*: seq[uint8]
+    swW*, swH*: int32
 
 proc parseGpuBackend*(envVal: string): GpuBackendKind =
   case envVal.strip().toLowerAscii()
   of "vulkan", "vk": gbVulkan
   of "gl", "opengl": gbOpenGl
+  of "software", "cpu", "sw": gbSoftware
   else: gbAuto
 
 proc selectGpuBackend*(): GpuBackendKind =
@@ -64,9 +69,11 @@ when HasVulkanBackend:
           if xDpy != nil: surf = ctx.createXlibSurface(xDpy, x11.win)
     elif defined(windows):
       let w32 = plat.win32
-      if w32 != nil and w32.hwnd != nil:
-        ctx = initVulkanDevice(["VK_KHR_surface", "VK_KHR_win32_surface"], enableSwapchain = true)
-        if ctx != nil: surf = ctx.createWin32Surface(cast[pointer](0), w32.hwnd)
+      if w32 != nil:
+        let hwnd = w32.hwnd
+        if hwnd != nil:
+          ctx = initVulkanDevice(["VK_KHR_surface", "VK_KHR_win32_surface"], enableSwapchain = true)
+          if ctx != nil: surf = ctx.createWin32Surface(cast[pointer](0), hwnd)
     if ctx == nil or surf == 0'u64:
       if ctx != nil: ctx.destroy()
       return nil
@@ -87,24 +94,32 @@ when HasVulkanBackend:
       vk: vr, vk3d: v3d, lastW: sz.drawableW, lastH: sz.drawableH
     )
 
+proc initSoftwareRenderBackend*(font: FontEngine): RenderBackend =
+  ## CPU rasterizer backend (deterministic fallback / headless).
+  RenderBackend(activeKind: gbSoftware, swFont: font)
+
 proc initRenderBackend*(plat: nil NativePlatform; font: FontEngine;
                         want = selectGpuBackend()): RenderBackend {.raises.} =
-  ## Initializes Vulkan when requested (`WISP_BACKEND=vulkan`),
-  ## falling back transparently to OpenGL 3.3 Core on any failure.
+  ## GPU-first: Vulkan when explicitly requested falls back to OpenGL 3.3
+  ## Core; OpenGL is the default (`WISP_BACKEND=auto|gl`). `WISP_BACKEND=software`
+  ## selects the CPU rasterizer; GL init failure falls back to CPU when possible.
+  if want == gbSoftware:
+    return initSoftwareRenderBackend(font)
   when HasVulkanBackend:
     if want == gbVulkan:
       let vkRb = tryInitVulkanForPlatform(plat, font)
       if vkRb != nil:
         return vkRb
-  else:
-    discard want
   let getProc = cast[proc (name: cstring): pointer {.cdecl.}](nativeGlGetProcAddress)
-  let gl = initGlRenderer(getProc, font)
-  when Has3DBackend:
-    let gl3d = initGl3DRenderer(getProc)
-    result = RenderBackend(activeKind: gbOpenGl, gl: gl, gl3d: gl3d)
-  else:
-    result = RenderBackend(activeKind: gbOpenGl, gl: gl)
+  try:
+    let gl = initGlRenderer(getProc, font)
+    ## 3D subsystem is initialized lazily on first Scene3DFrame.
+    result = RenderBackend(activeKind: gbOpenGl, gl: gl, gl3d: nil)
+  except ErrorCode:
+    if want == gbAuto or want == gbOpenGl:
+      result = initSoftwareRenderBackend(font)
+    else:
+      raise
 
 proc registerImages*(rb: RenderBackend; assets: openArray[ImageAsset]) =
   if rb == nil: return
@@ -115,6 +130,8 @@ proc registerImages*(rb: RenderBackend; assets: openArray[ImageAsset]) =
       if vk != nil: vk.registerImages(assets)
     else:
       discard
+  of gbSoftware:
+    discard
   of gbOpenGl, gbAuto:
     let gl = rb.gl
     if gl != nil: gl.registerImages(assets)
@@ -122,7 +139,8 @@ proc registerImages*(rb: RenderBackend; assets: openArray[ImageAsset]) =
 proc renderFrame*(rb: RenderBackend; plat: NativePlatform;
                   logicalW, logicalH, drawableW, drawableH: int32;
                   clearColor: Color; cmds: openArray[DrawCmd];
-                  scenes3d: openArray[tuple[frame: Scene3DFrame, clipRect: Rect]] = []) =
+                  scenes3d: openArray[tuple[frame: Scene3DFrame, clipRect: Rect]] = [];
+                  dirty = Rect()) =
   if rb == nil: return
   case rb.activeKind
   of gbVulkan:
@@ -169,6 +187,12 @@ proc renderFrame*(rb: RenderBackend; plat: NativePlatform;
         discard ok
     else:
       discard
+  of gbSoftware:
+    var surf = SoftwareSurface(width: rb.swW, height: rb.swH, rgba: rb.swPixels)
+    renderToRgbaInto(surf, logicalW, logicalH, clearColor, cmds, rb.swFont)
+    rb.swPixels = surf.rgba
+    rb.swW = surf.width; rb.swH = surf.height
+    discard presentSoftwareFrame(plat, surf.width, surf.height, rb.swPixels, dirty)
   of gbOpenGl, gbAuto:
     let gl = rb.gl
     if gl != nil:
@@ -178,6 +202,12 @@ proc renderFrame*(rb: RenderBackend; plat: NativePlatform;
       gl.beginFrame(logicalW, logicalH, drawableW, drawableH, clearColor)
       gl.submitFrameCmds(cmds)
       when Has3DBackend:
+        if scenes3d.len > 0 and rb.gl3d == nil:
+          let gp = cast[proc (name: cstring): pointer {.cdecl.}](nativeGlGetProcAddress)
+          try:
+            rb.gl3d = initGl3DRenderer(gp)
+          except ErrorCode:
+            rb.gl3d = nil
         let gl3d = rb.gl3d
         if gl3d != nil:
           let targetFbo = gl.renderTargetFbo()
@@ -192,6 +222,19 @@ proc renderFrame*(rb: RenderBackend; plat: NativePlatform;
     else:
       discard scenes3d
     if plat != nil: plat.swapBuffers()
+
+proc estimatedVramBytes*(rb: nil RenderBackend): int64 =
+  ## Estimated GPU/CPU framebuffer memory in bytes (0 when unavailable).
+  if rb == nil: return 0
+  case rb.activeKind
+  of gbOpenGl, gbAuto:
+    let gl = rb.gl
+    if gl != nil: return gl.estimatedVramBytes()
+    0'i64
+  of gbSoftware:
+    int64(rb.swPixels.len)
+  of gbVulkan:
+    0'i64
 
 proc destroy*(rb: nil RenderBackend) =
   if rb == nil: return
@@ -208,6 +251,8 @@ proc destroy*(rb: nil RenderBackend) =
         vkCtx.destroy(); rb.vkCtx = nil
     else:
       discard
+  of gbSoftware:
+    rb.swPixels.setLen(0)
   of gbOpenGl, gbAuto:
     let gl = rb.gl
     if gl != nil: gl.destroy(); rb.gl = nil

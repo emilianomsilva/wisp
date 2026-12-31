@@ -7,7 +7,6 @@ import ./[font_cache_types, font_config, font_faces, font_ft_hinter, font_glyph_
 
 export font_types, font_metrics, font_shape_cache
 
-{.passC: "-Isrc/vendor".}
 when defined(linux) or defined(bsd):
   {.passL: "-lm".}
 

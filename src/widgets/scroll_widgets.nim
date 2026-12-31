@@ -9,21 +9,21 @@ proc listView*(id: string; itemCount: int32; rowHeight = 28.0'f32;
                theme = defaultDarkTheme()): Widget =
   requireWidgetId(id, "listView")
   let sn = baseVisualStyle(theme, theme.bgSurface, theme.border, theme.textMain,
-                           400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                           theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusMd)
   Widget(id: id, kind: wkListView, fixedW: fixedW, fixedH: fixedH,
          styleNormal: sn, hasExplicitStyle: true,
          listItemCount: max(0'i32, itemCount), listRowHeight: max(16.0'f32, rowHeight),
          scrollPhys: physics, axis: axis, accentColor: theme.accent, visible: true)
 
 proc gridView*(id: string; itemCount: int32; crossCount: int32;
-               childAspect = 1.0'f32; spacing = 8.0'f32;
+               childAspect = 1.0'f32; spacing = -1.0'f32;
                axis = axVertical; physics = spClamping;
                fixedW = -1.0'f32; fixedH = -1.0'f32;
                theme = defaultDarkTheme()): Widget =
   requireWidgetId(id, "gridView")
   let sn = baseVisualStyle(theme, theme.bgSurface, theme.border, theme.textMain,
-                           400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
-  let gapV = max(0.0'f32, spacing)
+                           theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusMd)
+  let gapV = max(0.0'f32, if spacing >= 0.0'f32: spacing else: theme.spacingSm)
   Widget(id: id, kind: wkGridView, fixedW: fixedW, fixedH: fixedH,
          styleNormal: sn, hasExplicitStyle: true, gap: gapV,
          listItemCount: max(0'i32, itemCount), scrollPhys: physics, axis: axis,
@@ -40,7 +40,7 @@ proc pageView*(id: string; pageIndex: int32; pages: seq[Widget];
   if pageIndex >= 0'i32 and int(pageIndex) < pages.len:
     ch = @[pages[int(pageIndex)]]
   let sn = baseVisualStyle(theme, theme.bgSurface, theme.border, theme.textMain,
-                           400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                           theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusMd)
   Widget(id: id, kind: wkPageView, fixedW: fixedW, fixedH: fixedH,
          styleNormal: sn, hasExplicitStyle: true, pages: pages, pageIndex: pageIndex,
          listItemCount: int32(pages.len), scrollPhys: spClamping, axis: axis,
@@ -52,7 +52,7 @@ proc singleChildScroll*(id: string; child: Widget; axis = axVertical;
                         theme = defaultDarkTheme()): Widget =
   requireWidgetId(id, "singleChildScroll")
   let sn = baseVisualStyle(theme, theme.bgSurface, theme.border, theme.textMain,
-                           400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                           theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusMd)
   Widget(id: id, kind: wkSingleChildScroll, fixedW: fixedW, fixedH: fixedH,
          styleNormal: sn, hasExplicitStyle: true,
          scrollPhys: physics, axis: axis,

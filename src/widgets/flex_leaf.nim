@@ -44,10 +44,28 @@ proc baselineOf*(w: Widget; childH: float32; store: I18nStore): float32 {.raises
       asc = m.ascent; desc = m.descent
   result = (childH - lh) * 0.5'f32 + (lh - (asc - desc)) * 0.5'f32 + asc
 
+proc makeLayoutNode*(w: Widget; aid: string; rect: Rect;
+                     children: seq[LaidOutNode] = @[]; resolvedText = "";
+                     resolvedPlaceholder = ""): LaidOutNode {.inline.} =
+  ## Stores a shallow widget header (children stripped) + the laid-out children
+  ## in the node itself, avoiding O(n^2) recursive Widget copies during layout.
+  beginShallowWidgetCopy()
+  result = LaidOutNode(autoId: aid, widget: w, rect: rect,
+                       resolvedText: resolvedText,
+                       resolvedPlaceholder: resolvedPlaceholder,
+                       children: children)
+  endShallowWidgetCopy()
+
+proc baselineOfLayoutNode*(ln: LaidOutNode; childH: float32; store: I18nStore): float32 {.raises.} =
+  if ln.widget.kind == wkBaseline and ln.children.len > 0:
+    let w = ln.widget
+    return w.padding.top + baselineOfLayoutNode(ln.children[0],
+               max(0.0'f32, childH - w.padding.top - w.padding.bottom), store)
+  baselineOf(ln.widget, childH, store)
+
 proc leafNode(w: Widget; aid: string; sz: Size; resolvedText = "";
               resolvedPlaceholder = ""): LaidOutNode {.inline.} =
-  LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h),
-              resolvedText: resolvedText, resolvedPlaceholder: resolvedPlaceholder)
+  makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h), @[], resolvedText, resolvedPlaceholder)
 
 proc layoutLeaf*(w: Widget; path: string; aid: string; ec: BoxConstraints; measure: TextMeasurer;
                  store: I18nStore; bakedScreens: Table[string, ScreenIR]): LaidOutNode {.raises.} =

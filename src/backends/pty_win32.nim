@@ -22,15 +22,15 @@ when defined(windows):
     PipeBufferBytes = 65536'u32
 
   type
-    CtHandle = pointer
+    CtHandle = nil pointer
     CtCoord {.bycopy.} = object
       x*: int16
       y*: int16
     StartupInfoW {.bycopy.} = object
       cb*: uint32
-      lpReserved*: ptr uint16
-      lpDesktop*: ptr uint16
-      lpTitle*: ptr uint16
+      lpReserved*: nil ptr uint16
+      lpDesktop*: nil ptr uint16
+      lpTitle*: nil ptr uint16
       dwX*: uint32
       dwY*: uint32
       dwXSize*: uint32
@@ -41,80 +41,80 @@ when defined(windows):
       dwFlags*: uint32
       wShowWindow*: uint16
       cbReserved2*: uint16
-      lpReserved2*: pointer
-      hStdInput*: CtHandle
-      hStdOutput*: CtHandle
-      hStdError*: CtHandle
+      lpReserved2*: nil pointer
+      hStdInput*: nil CtHandle
+      hStdOutput*: nil CtHandle
+      hStdError*: nil CtHandle
     StartupInfoExW {.bycopy.} = object
       startupInfo*: StartupInfoW
-      lpAttributeList*: pointer
+      lpAttributeList*: nil pointer
     ProcessInformation {.bycopy.} = object
-      hProcess*: CtHandle
-      hThread*: CtHandle
+      hProcess*: nil CtHandle
+      hThread*: nil CtHandle
       dwProcessId*: uint32
       dwThreadId*: uint32
-    CreatePseudoConsoleProc = proc (size: CtCoord; hInput, hOutput: CtHandle;
+    CreatePseudoConsoleProc = proc (size: CtCoord; hInput, hOutput: nil CtHandle;
                                     dwFlags: uint32;
-                                    phPC: ptr CtHandle): int32 {.stdcall, raises: [].}
-    ResizePseudoConsoleProc = proc (pc: CtHandle; size: CtCoord): int32 {.stdcall, raises: [].}
-    ClosePseudoConsoleProc = proc (pc: CtHandle) {.stdcall, raises: [].}
+                                    phPC: nil ptr CtHandle): int32 {.stdcall, raises: [].}
+    ResizePseudoConsoleProc = proc (pc: nil CtHandle; size: CtCoord): int32 {.stdcall, raises: [].}
+    ClosePseudoConsoleProc = proc (pc: nil CtHandle) {.stdcall, raises: [].}
 
-  proc ctCreatePipe(phRead, phWrite: ptr CtHandle; sa: pointer;
+  proc ctCreatePipe(phRead, phWrite: nil ptr CtHandle; sa: nil pointer;
                     size: uint32): cint {.
     importc: "CreatePipe", stdcall, dynlib: "kernel32.dll".}
-  proc ctPeekNamedPipe(hPipe: CtHandle; buffer: pointer; bufSize: uint32;
-                       bytesRead: ptr uint32; totalAvail: ptr uint32;
-                       leftThisMsg: ptr uint32): cint {.
+  proc ctPeekNamedPipe(hPipe: nil CtHandle; buffer: nil pointer; bufSize: uint32;
+                       bytesRead: nil ptr uint32; totalAvail: nil ptr uint32;
+                       leftThisMsg: nil ptr uint32): cint {.
     importc: "PeekNamedPipe", stdcall, dynlib: "kernel32.dll".}
-  proc ctReadFile(hFile: CtHandle; buf: pointer; toRead: uint32;
-                  readNow: ptr uint32; overlapped: pointer): cint {.
+  proc ctReadFile(hFile: nil CtHandle; buf: nil pointer; toRead: uint32;
+                  readNow: nil ptr uint32; overlapped: nil pointer): cint {.
     importc: "ReadFile", stdcall, dynlib: "kernel32.dll".}
-  proc ctWriteFile(hFile: CtHandle; buf: pointer; toWrite: uint32;
-                   writtenNow: ptr uint32; overlapped: pointer): cint {.
+  proc ctWriteFile(hFile: nil CtHandle; buf: nil pointer; toWrite: uint32;
+                   writtenNow: nil ptr uint32; overlapped: nil pointer): cint {.
     importc: "WriteFile", stdcall, dynlib: "kernel32.dll".}
-  proc ctCloseHandle(h: CtHandle): cint {.
+  proc ctCloseHandle(h: nil CtHandle): cint {.
     importc: "CloseHandle", stdcall, dynlib: "kernel32.dll".}
-  proc ctGetModuleHandleW(name: ptr uint16): CtHandle {.
+  proc ctGetModuleHandleW(name: nil ptr uint16): nil CtHandle {.
     importc: "GetModuleHandleW", stdcall, dynlib: "kernel32.dll".}
-  proc ctGetProcAddress(module: CtHandle; name: cstring): pointer {.
+  proc ctGetProcAddress(module: nil CtHandle; name: cstring): nil pointer {.
     importc: "GetProcAddress", stdcall, dynlib: "kernel32.dll".}
-  proc ctCreateProcessW(appName: ptr uint16; cmdLine: ptr uint16;
-                        procAttr, threadAttr: pointer; inherit: cint;
-                        flags: uint32; env: pointer; curDir: ptr uint16;
-                        startup: pointer; info: pointer): cint {.
+  proc ctCreateProcessW(appName: nil ptr uint16; cmdLine: nil ptr uint16;
+                        procAttr, threadAttr: nil pointer; inherit: cint;
+                        flags: uint32; env: nil pointer; curDir: nil ptr uint16;
+                        startup: nil pointer; info: nil pointer): cint {.
     importc: "CreateProcessW", stdcall, dynlib: "kernel32.dll".}
-  proc ctInitializeProcThreadAttributeList(list: pointer; count: uint32;
+  proc ctInitializeProcThreadAttributeList(list: nil pointer; count: uint32;
                                            flags: uint32;
-                                           size: ptr csize_t): cint {.
+                                           size: nil ptr csize_t): cint {.
     importc: "InitializeProcThreadAttributeList", stdcall, dynlib: "kernel32.dll".}
-  proc ctUpdateProcThreadAttribute(list: pointer; flags: uint32;
-                                   attr: csize_t; value: pointer;
-                                   valueSize: csize_t; prev: pointer;
-                                   retSize: pointer): cint {.
+  proc ctUpdateProcThreadAttribute(list: nil pointer; flags: uint32;
+                                   attr: csize_t; value: nil pointer;
+                                   valueSize: csize_t; prev: nil pointer;
+                                   retSize: nil pointer): cint {.
     importc: "UpdateProcThreadAttribute", stdcall, dynlib: "kernel32.dll".}
-  proc ctDeleteProcThreadAttributeList(list: pointer) {.
+  proc ctDeleteProcThreadAttributeList(list: nil pointer) {.
     importc: "DeleteProcThreadAttributeList", stdcall, dynlib: "kernel32.dll".}
-  proc ctWaitForSingleObject(h: CtHandle; ms: uint32): uint32 {.
+  proc ctWaitForSingleObject(h: nil CtHandle; ms: uint32): uint32 {.
     importc: "WaitForSingleObject", stdcall, dynlib: "kernel32.dll".}
-  proc ctTerminateProcess(h: CtHandle; code: uint32): cint {.
+  proc ctTerminateProcess(h: nil CtHandle; code: uint32): cint {.
     importc: "TerminateProcess", stdcall, dynlib: "kernel32.dll".}
   proc ctGetLastError(): uint32 {.
     importc: "GetLastError", stdcall, dynlib: "kernel32.dll".}
 
   type
     ConPtySession = object
-      pc*: CtHandle
-      hInWrite*: CtHandle
-      hOutRead*: CtHandle
-      hProcess*: CtHandle
+      pc*: nil CtHandle
+      hInWrite*: nil CtHandle
+      hOutRead*: nil CtHandle
+      hProcess*: nil CtHandle
       exited*: bool
       exitSeen*: bool
     ConPtyRegistry = ref object
       sessions*: Table[int32, ConPtySession]
       nextId*: int32
-      createPc*: CreatePseudoConsoleProc
-      resizePc*: ResizePseudoConsoleProc
-      closePc*: ClosePseudoConsoleProc
+      createPc*: nil CreatePseudoConsoleProc
+      resizePc*: nil ResizePseudoConsoleProc
+      closePc*: nil ClosePseudoConsoleProc
 
   proc coordFor(cols, rows: int32): CtCoord =
     CtCoord(x: int16(clamp(cols, 1'i32, 10000'i32)),
@@ -154,14 +154,14 @@ when defined(windows):
                    cols, rows: int32): int32 =
     if reg.createPc == nil or reg.resizePc == nil or reg.closePc == nil:
       return 0'i32
-    var inRead, inWrite, outRead, outWrite: CtHandle = nil
+    var inRead, inWrite, outRead, outWrite: nil CtHandle = nil
     if ctCreatePipe(addr inRead, addr inWrite, nil, PipeBufferBytes) == 0:
       return 0'i32
     if ctCreatePipe(addr outRead, addr outWrite, nil, PipeBufferBytes) == 0:
       discard ctCloseHandle(inRead)
       discard ctCloseHandle(inWrite)
       return 0'i32
-    var pc: CtHandle = nil
+    var pc: nil CtHandle = nil
     let hr = reg.createPc(coordFor(cols, rows), inRead, outWrite, 0'u32, addr pc)
     # ConPTY duplicated its own ends; parent only keeps inWrite/outRead.
     discard ctCloseHandle(inRead)
@@ -171,7 +171,7 @@ when defined(windows):
       discard ctCloseHandle(outRead)
       return 0'i32
 
-    var attrList: pointer = nil
+    var attrList: nil pointer = nil
     var attrInited = false
     var attrSize: csize_t = 0'u
     discard ctInitializeProcThreadAttributeList(nil, 1'u32, 0'u32, addr attrSize)
@@ -195,7 +195,7 @@ when defined(windows):
       let resolved = resolveWin32Argv(argv, getEnv("ComSpec"))
       var cmdLine = utf8ToUtf16Le(buildWin32CommandLine(resolved))
       var cwdWide: seq[uint16] = @[]
-      var cwdPtr: ptr uint16 = nil
+      var cwdPtr: nil ptr uint16 = nil
       if cwd.len > 0 and dirExists(cwd):
         cwdWide = utf8ToUtf16Le(cwd)
         if cwdWide.len > 0:
@@ -230,8 +230,9 @@ when defined(windows):
     var sent = 0
     while sent < data.len:
       let chunk = min(data.len - sent, 32768)
+      var chunkStr = data[sent ..< sent + chunk]
       var written: uint32 = 0
-      if ctWriteFile(h, unsafeAddr data[sent], uint32(chunk), addr written, nil) == 0 or
+      if ctWriteFile(h, cast[pointer](toCString(chunkStr)), uint32(chunk), addr written, nil) == 0 or
          written == 0'u32:
         break
       sent += int(written)
@@ -254,8 +255,9 @@ when defined(windows):
     closeSession(reg, id)
 
   proc pollConPty(reg: ConPtyRegistry): seq[PtyDataChunk] =
+    result = @[]
     var ids: seq[int32] = @[]
-    for id in reg.sessions.keys:
+    for id in keys(uncheckedBorrow(reg.sessions)):
       ids.add(id)
     for id in ids:
       if id notin reg.sessions:
@@ -281,7 +283,7 @@ when defined(windows):
         let want = min(int(avail), 65536)
         var buf = newString(want)
         var got: uint32 = 0
-        if ctReadFile(s.hOutRead, addr buf[0], uint32(want), addr got, nil) == 0 or
+        if ctReadFile(s.hOutRead, cast[pointer](toCString(buf)), uint32(want), addr got, nil) == 0 or
            got == 0'u32:
           pipeClosed = true
           break
@@ -310,24 +312,14 @@ when defined(windows):
       return TerminalPtyOps()
     result = TerminalPtyOps(
       spawn: proc (argv: openArray[string]; cwd: string;
-                   cols, rows: int32): int32 {.gcsafe, raises: [].} =
-        {.cast(gcsafe).}:
-          try: reg.spawnConPty(argv, cwd, cols, rows)
-          except CatchableError: 0'i32,
-      write: proc (id: int32; data: string) {.gcsafe, raises: [].} =
-        {.cast(gcsafe).}:
-          try: reg.writeConPty(id, data)
-          except CatchableError: discard,
-      resize: proc (id: int32; cols, rows: int32) {.gcsafe, raises: [].} =
-        {.cast(gcsafe).}:
-          try: reg.resizeConPty(id, cols, rows)
-          except CatchableError: discard,
-      kill: proc (id: int32) {.gcsafe, raises: [].} =
-        {.cast(gcsafe).}:
-          try: reg.killConPty(id)
-          except CatchableError: discard,
-      poll: proc (): seq[PtyDataChunk] {.gcsafe, raises: [].} =
-        {.cast(gcsafe).}:
-          try: reg.pollConPty()
-          except CatchableError: @[]
+                   cols, rows: int32): int32 {.closure, gcsafe, raises: [].} =
+        reg.spawnConPty(argv, cwd, cols, rows),
+      write: proc (id: int32; data: string) {.closure, gcsafe, raises: [].} =
+        reg.writeConPty(id, data),
+      resize: proc (id: int32; cols, rows: int32) {.closure, gcsafe, raises: [].} =
+        reg.resizeConPty(id, cols, rows),
+      kill: proc (id: int32) {.closure, gcsafe, raises: [].} =
+        reg.killConPty(id),
+      poll: proc (): seq[PtyDataChunk] {.closure, gcsafe, raises: [].} =
+        reg.pollConPty()
     )

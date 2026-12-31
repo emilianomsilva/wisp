@@ -33,11 +33,12 @@ proc layoutRel*(w: Widget; path: string; c: BoxConstraints; measure: TextMeasure
   let ec = clampExplicitConstraints(w, c)
   let aid = if w.id.len > 0: w.id else: path
   if not w.visible:
-    return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: ec.minW, h: ec.minH))
+    return makeLayoutNode(w, aid, Rect(w: ec.minW, h: ec.minH))
 
-  let parity = layoutParityKind(w, path, aid, ec, measure, store, bakedScreens,
-                                  layoutRel, layoutFlex)
-  if parity.handled: return parity.node
+  if isParityLayoutKind(w.kind):
+    let parity = layoutParityKind(w, path, aid, ec, measure, store, bakedScreens,
+                                    layoutRel, layoutFlex)
+    if parity.handled: return parity.node
   case w.kind
   of wkRow: return layoutFlex(w, path, ec, true, measure, store, bakedScreens)
   of wkColumn: return layoutFlex(w, path, ec, false, measure, store, bakedScreens)
@@ -48,9 +49,9 @@ proc layoutRel*(w: Widget; path: string; c: BoxConstraints; measure: TextMeasure
       var ch = layoutRel(w.children[0], path & "_0", ec, measure, store, bakedScreens)
       ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
       let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
-      return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch])
+      return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h), @[ch])
     let sz = constrain(ec, Size())
-    return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h))
+    return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h))
   of wkPadding, wkContainer:
     let pad = w.padding
     let innerC = deflate(ec, pad)
@@ -59,11 +60,11 @@ proc layoutRel*(w: Widget; path: string; c: BoxConstraints; measure: TextMeasure
       var ch = layoutRel(w.children[0], path & "_0", innerC, measure, store, bakedScreens)
       ch.rect.x = pad.left; ch.rect.y = pad.top
       let sz = constrain(ec, Size(w: ch.rect.w + padH, h: ch.rect.h + padV))
-      return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch])
+      return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h), @[ch])
     let defW = if w.hasExplicitWidth(): w.fixedW else: padH
     let defH = if w.hasExplicitHeight(): w.fixedH else: padV
     let sz = constrain(ec, Size(w: defW, h: defH))
-    return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h))
+    return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h))
   of wkAlign:
     let innerC = deflate(ec, w.padding)
     let padH = w.padding.left + w.padding.right; let padV = w.padding.top + w.padding.bottom
@@ -77,18 +78,18 @@ proc layoutRel*(w: Widget; path: string; c: BoxConstraints; measure: TextMeasure
       let avW = max(0.0'f32, sz.w - padH); let avH = max(0.0'f32, sz.h - padV)
       ch.rect.x = w.padding.left + clamp(w.alignX, 0.0'f32, 1.0'f32) * max(0.0'f32, avW - ch.rect.w)
       ch.rect.y = w.padding.top + clamp(w.alignY, 0.0'f32, 1.0'f32) * max(0.0'f32, avH - ch.rect.h)
-      return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch])
+      return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h), @[ch])
     let sz = constrain(ec, Size(w: outerW + padH, h: outerH + padV))
-    return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h))
+    return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h))
   of wkSizedBox:
     if w.children.len > 0 and w.children[0].visible:
       var ch = layoutRel(w.children[0], path & "_0", ec, measure, store, bakedScreens)
       ch.rect.x = 0.0'f32; ch.rect.y = 0.0'f32
       let sz = constrain(ec, Size(w: ch.rect.w, h: ch.rect.h))
-      return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: @[ch])
+      return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h), @[ch])
     let sz = constrain(ec, Size(w: if w.hasExplicitWidth(): w.fixedW else: 0.0'f32,
                                 h: if w.hasExplicitHeight(): w.fixedH else: 0.0'f32))
-    return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h))
+    return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h))
   of wkStack:
     let innerC = deflate(ec, w.padding)
     let looseC = loose(innerC.maxW, innerC.maxH)
@@ -123,7 +124,7 @@ proc layoutRel*(w: Widget; path: string; c: BoxConstraints; measure: TextMeasure
       else:
         outCh[j].rect.x = w.padding.left + clamp(w.alignX, 0.0'f32, 1.0'f32) * max(0.0'f32, availW - outCh[j].rect.w)
         outCh[j].rect.y = w.padding.top + clamp(w.alignY, 0.0'f32, 1.0'f32) * max(0.0'f32, availH - outCh[j].rect.h)
-    return LaidOutNode(autoId: aid, widget: w, rect: Rect(w: sz.w, h: sz.h), children: outCh)
+    return makeLayoutNode(w, aid, Rect(w: sz.w, h: sz.h), outCh)
   of wkPositioned, wkConstrainedBox, wkAspectRatio, wkFittedBox,
      wkFractionallySized, wkOverflowBox, wkIntrinsicWidth, wkIntrinsicHeight,
      wkOffstage, wkBaseline, wkSingleChildScroll, wkGestureDetector,

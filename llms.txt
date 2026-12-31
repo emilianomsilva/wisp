@@ -1,10 +1,10 @@
 # wisp
 
 > Native compiled GUI library for Nimony (Nim 3) 6.0.0+. Retained JSON widget schema for external repo integration.
-> Current release: **v0.1.1** — HiDPI icon crispness (DPI-aware curve flattening + 4× MSAA surface FBO) + font memory optimization.
+> Current release: **v0.2.0** — rich Markdown/Typst editor tab with live preview + FOSS-style syntax highlighting, desktop icon/dock integration, default state persistence/compact controls, layout/memory fast paths, Windows cross-target checks, and LLM UI authoring guide/template.
 
 ## Quick Facts
-- Package: `wisp` (`wisp.nimble`), MIT license, version `0.1.0`/`0.1.1`
+- Package: `wisp` (`wisp.nimble`), MIT license, version `0.2.0`
 - Compiler: `nimony >= 6.0.0` (`nimony.args`: `--mm:yrc`, `--boundchecks:on`)
 - Language: Nimony (Nim 3 dialect) — NOT standard Nim 2.x
 
@@ -53,12 +53,28 @@ src/
   app/                  # Demo apps: wisp_showcase (flagship), desk, hybrid, studio, vault, pipeline
 
 spec/                   # JSON schemas: IR, DrawCmd, i18n, conformance suites
-tests/                  # 101 test files: conformance, backend unit, font, text, widget tests
+tests/                  # 65 test_*.nim files (active Nimony-6 suite + legacy migration debt; see docs/TESTING.md)
 tools/                  # audit/ (layer rules, drift checks), wasm/ (C ABI v2), golden_*.nim
 pkgs/wisp-lucide-icons/ # Optional 60-icon Lucide companion package
 docs/                   # ARCHITECTURE.md, BACKENDS.md, JSON_SCHEMA.md, TESTING.md, WIDGETS.md
 include/wisp_abi.h      # Portable C11 ABI v2 header for embedding/WASM
 ```
+
+## Building UI (start here)
+- `import wisp` exposes `widgets/kit` (`uiPage`, `uiSection`, `uiCard`, `uiButton`, `uiIconButton`, `uiTextField`, `uiTable`, ...). Call `useKitTheme(theme)` once per frame; components use only `ThemeData` tokens (no raw colors/pixels).
+- Full kit + recipes: `docs/UI_CATALOG.md` and machine-readable `assets/ui_catalog.json`; fastest LLM workflow: `docs/LLM_UI_GUIDE.md` + compilable `templates/llm_app.nim` (dev-time only, zero runtime cost).
+- Theme tokens live in `assets/wisp_themes.json` (strict schema `spec/ir_schema_v2.json` `$defs.ThemeTokens`); partial JSON overrides fall back to `defaultDarkTheme()`/`defaultLightTheme()`.
+- Kit modules: `kit.nim` core, `kit_feedback.nim`, `kit_forms.nim`, `kit_data.nim`, `kit_charts.nim`, `kit_nav.nim` (all re-exported by `import wisp`). New: timer/toast queue, spinner/skeleton, data grid/tree/diff/markdown, bar/sparkline/gauge charts, toolbar/menu/split-pane/responsive/shortcut helpers.
+- Runtime: `src/app/wisp_runtime.nim` `runWispApp(...)` universally provides: automatic window/state persistence, cached `runtimeTheme(fallbackJson, light)` with `WISP_THEME`/`WISP_THEME_FILE` hot reload, Markdown/document preview (`docHosts`), embedded PTY terminal (`termHosts`/`makeTerminalOps`), native OS popups (`syncWidgetNativePopups`), `rtWindowControls`/`rtMinimize`/`rtToggleMaximize`/`rtClose`, hover-only damage repaint, idle CPU skip + heap reclaim, startup `trimRuntimeMemory`, desktop icon/dock integration and compact window controls. Demos: `src/app/kit_playground_main.nim`; headless snapshot: `src/app/ui_snapshot_main.nim`; showcase: `src/app/wisp_showcase.nim` (12 tabs, 17-pack theme preview gallery in `showcase_kit_panels.nim`, rich Markdown/Typst editor tab 11 in `showcase_editor_panel.nim` with live `docHosts` preview + `slMarkdown`/`slTypst` syntax highlighting, TUI sample preview in `showcase_tui_preview.nim`).
+- TUI: `backends/render_tui_types.nim` + `render_tui.nim` + `render_tui_ansi.nim` (box junctions, Unicode width, truecolor/256/16/mono `NO_COLOR`, Ratatui-style `TuiStyle`/modifiers, diff frames), `backends/platform_tui.nim` (full key/SGR-mouse decoder), `app/wisp_tui_runtime.nim`, `app/tui_playground_main.nim`, `tests/test_tui_render.nim`. Rich text underline uses `cmdText.underline` + `isTextDecoration` rects. C headers packaged via `src/vendor/stb_truetype_impl.c` + `stb_image_impl.c` with module-relative `${path}` includes/compiles (no `-Isrc/vendor`).
+- Default app icon: embedded `backends/app_icon_data.nim` applied on X11 `_NET_WM_ICON` + `WM_CLASS`/`_GTK_APPLICATION_ID`, Win32 `WM_SETICON`, Cocoa `setApplicationIconImage:`, Wayland `app_id=wisp`; Linux auto-installs `$XDG_DATA_HOME/applications/wisp.desktop` + hicolor PNG/SVG via `backends/desktop_integration.nim` (`WISP_NO_DESKTOP_INTEGRATION=1` opt-out, `WISP_APP_ID` override); tests `tests/test_app_icon.nim`, `tests/test_desktop_integration.nim`.
+- App defaults: state persistence `app/runtime_state.nim` (`initAppState`, `stateSet*`, `saveState`, `stateWindowSize`, `stateTrackWindow`, `maybeAutosaveState`, `WISP_STATE_DIR`; `runWispApp` auto-saves/restores window size + autosaves settings; early bootstrap trim (`trimRuntimeMemory`) keeps headless boot ~5.5 MB / ~18 MB RSS). **Every bundled app** persists window size + UI state (showcase/editor incl. draft/path/find/replace, kit/TUI playgrounds, demo, showcase_phase9, pipeline, hybrid, desk, studio, vault, audit showcase; test `tests/test_app_state_persistence.nim`). Compact caption controls `uiWindowControls`/`uiWindowControlButton` (26×22/icon11 tokens) + `rtWindowControls`; rich Markdown/Typst editor tab 11 (`app/showcase_editor_panel.nim` + `editor_typst.nim`) with literal find/replace-all; text `evChange` payloads carry new text. Syntax highlighting: `core/syntax_highlight.nim` incremental per-line cache + `textArea(syntax = slMarkdown/slTypst/slNim)` + `uiCodeEditor(language=...)`, with `syntax*` theme tokens in all 17 packs. TUI: truecolor/256/16/`tcmMono`/NO_COLOR, `TuiStyle` modifiers, `cmdText` attrs, `cmdRect.isTextDecoration`; `tools/tui_pty_smoke.py`. Universal runtime: `runtimeTheme` cache + `WISP_THEME_FILE` mtime reload, `docHosts`, `termHosts`, native popups, `WISP_AUTOBENCH`, `rtMinimize`/`rtToggleMaximize`/`rtClose`; tests `tests/test_runtime_universal.nim`, `tests/test_software_raster_fastpath.nim`, `tests/test_boot_memory.nim`.
+- Memory: `app/runtime_metrics.nim` `trimRuntimeMemory()` + Wayland EGL vendor filtering (`WISP_EGL_VENDORS=all` opts out) + reusable software surface; measured current RSS ~23 MB headless / ~40-58 MB live, peak ~69-70 MB, idle 0 CPU ticks/s (`WISP_SHOWCASE_AUTOBENCH=1` prints live startup/RSS/VRAM/fps).
+- Built-in theme packs: `themeByName("catppuccin-mocha")`, `themeByName("adwaita", light=true)`, `availableThemeIds()`, `WISP_THEME=...`; 17 FOSS-style packs in `assets/themes/`.
+- TUI apps: `src/backends/render_tui.nim` + `platform_tui.nim` + `src/app/wisp_tui_runtime.nim` (`runWispTuiApp`); demo `src/app/tui_playground_main.nim`; test `tests/test_tui_render.nim`.
+- Performance/fallback: layout fast path (retained-state-aware prep, shallow-children Widget layout snapshots; reconcile+layout ~1.7 ms/frame), `WISP_STATS=1` runtime stats, hover-only repaint + damage-rect presents, lazy 3D renderer init, grow-only VBO capacities, 512-image texture cache cap, `WISP_BACKEND=software` CPU backend with X11 software window/XPutImage present, GL failure -> CPU, no-GPU window -> automatic TUI fallback (`tests/test_render_fallback.nim`); memory trims + EGL vendor filtering as above; `WISP_SHOWCASE_BENCH=1` / `WISP_SHOWCASE_AUTOBENCH=1` benchmark startup/binary/RAM/VRAM.
+- Guardrail: `nimony c -r tools/ui_lint.nim` (theme schema/parser/assets + catalog signatures/tokens); golden render check: `nimony c -r tests/test_ui_kit_golden.nim`; interaction check: `nimony c -r tests/test_ui_kit_interactions.nim`.
+- Interaction extras: `KitState` reducer helpers (`kit_state.nim`), `filterOptions`/`handlePopupKey`, `dragReorderStep`, `colorToHex`/`hexToColor`/`uiColorField`, `uiCodeView`, table interactive sort/select/column-resize, `onChange`/`onSubmit`; motion/tooltip tokens wired into transitions/overlays.
 
 ## Key Entry Points
 | Task | File |
@@ -74,7 +90,7 @@ include/wisp_abi.h      # Portable C11 ABI v2 header for embedding/WASM
 | IR/JSON loader | `src/core/ir_loader.nim` + `ir_loader_v2.nim` |
 | Headless smoke test | `tests/test_package_umbrella.nim` |
 
-## Rendering Pipeline (CRITICAL — v0.1.1 changed this)
+## Rendering Pipeline (current; introduced in v0.1.1, extended through v0.2.0)
 
 The GL renderer uses a **two-pass compositing model** with an optional sRGB encode step:
 
@@ -102,7 +118,7 @@ swapBuffers
 - Showcase computes `dpiScale = drawableW / logicalW` (HiDPI-aware).
 - Fixed 16/24/32 steps remain the 1× baseline — golden geometry preserved.
 
-### Font Memory (v0.1.1)
+### Font Memory
 - `registerSystemFonts` defers large script fallback faces (CJK, Arabic, emoji, etc.) until a glyph in their Unicode block is requested.
 - `wispMinimalFonts` define registers only primary + mono faces.
 - Atlas uses 512px horizontal bands (`AtlasBandHeight`) with per-band eviction on overflow.
@@ -141,17 +157,22 @@ nimble test_umbrella
 - `tests/test_conformance*.nim` — JSON-driven conformance suites backed by `spec/conformance/*.json`.
 - `tests/test_backends_unit.nim` + `tests/backend_unit_gl_cases.nim` — GL backend unit tests (may require display/GPU).
 - `tests/test_font_system.nim`, `tests/test_text_phases.nim` — font/text engine tests.
-- `tests/test_button_icons.nim` — **currently broken** (pre-existing `mock_backends.nim` closure issue, unrelated to v0.1.1).
 - `tests/fixtures/*.ssir.json` — committed JSON screen fixtures.
 - `tests/repo_root_helper.nim` — normalizes CWD to repo root for all tests.
+- **Active 0.2.0 tests** (see `docs/TESTING.md` for full matrix): `test_ui_kit_golden`, `test_ui_kit_interactions`, `test_theme_gallery`, `test_tui_render`, `test_render_fallback`, `test_app_icon`, `test_desktop_integration`, `test_runtime_metrics`, `test_boot_memory`, `test_runtime_state`, `test_app_state_persistence`, `test_runtime_universal`, `test_text_change_payload`, `test_editor_preview`, `test_editor_typst`, `test_syntax_highlight`, `test_software_raster_fastpath`, `test_benchmark_copy`, `test_media_loaders`; UI lint `tools/ui_lint.nim`; TUI PTY `tools/tui_pty_smoke.py`.
+- **Pre-existing legacy debt**: old `staticRead`/missing-import tests (`test_document_widget`, `test_software_render`, `test_phase9_*`, `test_textarea_decorations`, `test_current_line_highlight`, `test_audit_fixes`, `test_motion_and_overlays`, `test_contracts`, `test_conformance`, audit tooling) still need Nimony-6 migration; not part of active CI.
 
 ## Documentation
-- `docs/ARCHITECTURE.md` — layer diagram, dependency rules, design principles.
-- `docs/BACKENDS.md` — OpenGL/Vulkan/software renderers, platform backends, font/media/PTY/a11y details.
-- `docs/WIDGETS.md` — declarative widget API, catalog constructors, reconciler, theme, minimal example.
-- `docs/JSON_SCHEMA.md` — IR/DrawCmd/i18n JSON schemas, loader/hydrator workflow.
-- `docs/TESTING.md` — test commands, layout, static quality expectations.
-- `AGENTS.md` — coding rules mirror (same constraints as this file's "Nimony 6.0.0+ Coding Rules").
+- `docs/ARCHITECTURE.md` — layers, key modules, universal runtime/TUI flows, fast paths, preview/syntax pipeline.
+- `docs/BACKENDS.md` — OpenGL/Vulkan/software/TUI renderers, platforms, desktop integration, STB C header packaging, Windows checks, font/media/PTY/a11y.
+- `docs/WIDGETS.md` — declarative widget API, catalog constructors, reconciler, themes, syntax highlighting, window controls, minimal example.
+- `docs/UI_CATALOG.md` + `assets/ui_catalog.json` — kit components, recipes, runtime/editor/TUI/theme details.
+- `docs/LLM_UI_GUIDE.md` + `templates/llm_app.nim` — fastest LLM app-authoring path + pitfalls.
+- `docs/JSON_SCHEMA.md` — IR/ThemeTokens/DrawCmd/i18n schemas, loader/hydrator workflow.
+- `docs/TESTING.md` — active verification matrix, benchmarks, TUI PTY smoke, Windows cross-checks, known legacy debt.
+- `docs/ROADMAP.md` — post-0.2.0 next steps (P2 9–12: real Windows/macOS CI + packaging, perf/memory CI budgets, deeper TUI, theme/kit/runtime ergonomics).
+- `CHANGELOG.md` — 0.2.0 summary + license/attribution notes.
+- `AGENTS.md` / `CONTRIBUTING_LLM.md` — coding rules mirror (same constraints as this file's "Nimony 6.0.0+ Coding Rules").
 
 ## Tools
 - `tools/audit/` — layer rule enforcement, drift checks (ABI/WASM/doc guards), enum variant checks.
@@ -165,7 +186,7 @@ nimble test_umbrella
 - Do NOT import `backends/` from `contracts/`, `core/`, or `widgets/`.
 - Do NOT re-export `backends/` from `src/wisp.nim`.
 - Do NOT skip `nimony check --fullCheck` on touched modules.
-- Do NOT commit without running `nimony c -r tests/test_package_umbrella.nim`.
+- Do NOT commit without running `nimony c -r tests/test_package_umbrella.nim` and the active matrix in `docs/TESTING.md`.
 - Do NOT leave `TODO`s or stub implementations.
 - Do NOT modify `spec/*.json` schemas without updating `ir_loader*.nim` and `ir_hydrate.nim`.
 - Do NOT change `nimony.args` safety profile (`--mm:yrc --boundchecks:on`) without explicit approval.

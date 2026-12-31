@@ -38,6 +38,10 @@ type
     draggingScrollbar*: bool
     scrollbarHovered*: bool
     scrollbarGrabOffsetY*: float32
+    resizingCol*: int32
+    resizeGrabX*: float32
+    resizeOrigSpecW*: float32
+    resizeScale*: float32
 
   FormControlSpec* = object
     checked*: bool

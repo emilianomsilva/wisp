@@ -128,6 +128,7 @@
             "borderColor": { "$ref": "#/$defs/Color" },
             "borderWidth": { "type": "number", "minimum": 0 },
             "radius": { "type": "number", "minimum": 0 },
+            "isTextDecoration": { "type": "boolean", "description": "TUI hint: thin underline decoration rect (native renderers draw it; TUI uses cmdText.underline instead)." },
             "radii": { "$ref": "#/$defs/CornerRadii" },
             "hasRadii": { "type": "boolean" },
             "edgeWidths": { "$ref": "#/$defs/EdgeBorders" },
@@ -151,7 +152,11 @@
             "italic": { "type": "boolean" },
             "monospace": { "type": "boolean" },
             "letterSpacing": { "type": "number", "description": "ADR-015: extra px after each glyph (0 = normal)." },
-            "fontRole": { "type": "integer", "minimum": 0, "description": "ADR-015: 0=primary family, 1=icon-font face." }
+            "fontRole": { "type": "integer", "minimum": 0, "description": "ADR-015: 0=primary family, 1=icon-font face." },
+            "underline": { "type": "boolean", "description": "Text underline attribute (TUI SGR 4; native renderers keep the decoration rect)." },
+            "strikethrough": { "type": "boolean", "description": "Strikethrough text attribute (TUI SGR 9)." },
+            "dim": { "type": "boolean", "description": "Dim/faint text attribute (TUI SGR 2)." },
+            "inverse": { "type": "boolean", "description": "Reverse-video text attribute (TUI SGR 7)." }
           }
         },
         {

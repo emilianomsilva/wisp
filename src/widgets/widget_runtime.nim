@@ -89,8 +89,7 @@ proc restyleTabButtons(w: var Widget; containerId: string; selIdx: int32;
       let (sn, sh, sa) = buttonThemeStyles(theme, variant)
       x.styleNormal = sn; x.styleHover = sh; x.styleActive = sa
       var sf = sh
-      sf.borderWidth = 2.0'f32
-      sf.borderColor = theme.accent
+      applyFocusRing(sf, theme)
       x.styleFocus = sf
       x.variant = variant
       if style == tgSegmented and total > 0:
@@ -105,11 +104,53 @@ proc restyleTabButtons(w: var Widget; containerId: string; selIdx: int32;
       x.children[i] = ch
   walkButtons(w)
 
+proc needsRetainedPrep(k: WidgetKind): bool =
+  case k
+  of wkAnimatedBuilder, wkExpansionTile, wkPageView, wkTabBar, wkTabView,
+     wkDialog, wkBottomSheet, wkPopupMenu, wkTooltip, wkDocument:
+    result = true
+  else:
+    result = false
+
+proc needsRetainedPrepTree(w: Widget; direction: LayoutDirection;
+                           textScale: float32): bool =
+  if textScale != 1.0'f32 or direction == ldRtl: return true
+  if needsRetainedPrep(w.kind): return true
+  for i in 0 ..< w.children.len:
+    if needsRetainedPrepTree(w.children[i], direction, textScale): return true
+  false
+
 proc prepareRetainedImpl(w: Widget; retained: var RetainedStateStore;
                          ownerScope: string; theme: ThemeData;
                          direction: LayoutDirection; textScale: float32;
                          changed: var bool): Widget {.raises.} =
   changed = false
+  ## Common path: LTR, 1x text, no retained-state kind. Recurse without
+  ## copying Widget values (Widget is ~3.3 KB and =copy deep-copies children).
+  if textScale == 1.0'f32 and direction != ldRtl and not needsRetainedPrep(w.kind):
+    if w.children.len == 0:
+      return w
+    var newChildren: seq[Widget] = @[]
+    for i in 0 ..< w.children.len:
+      if not needsRetainedPrepTree(w.children[i], direction, textScale):
+        if newChildren.len > 0: newChildren[i] = w.children[i]
+        continue
+      var chChanged = false
+      let pc = prepareRetainedImpl(w.children[i], retained, ownerScope, theme,
+                                   direction, textScale, chChanged)
+      if chChanged:
+        if newChildren.len == 0:
+          newChildren = newSeq[Widget](w.children.len)
+          for j in 0 ..< i: newChildren[j] = w.children[j]
+        newChildren[i] = pc
+      elif newChildren.len > 0:
+        newChildren[i] = pc
+    if newChildren.len > 0:
+      var res = w
+      res.children = newChildren
+      changed = true
+      return res
+    return w
   var res = w
   var local = false
   let rtl = direction == ldRtl
@@ -215,6 +256,9 @@ proc prepareRetainedImpl(w: Widget; retained: var RetainedStateStore;
   if res.children.len > 0:
     var newChildren: seq[Widget] = @[]
     for i in 0 ..< res.children.len:
+      if not needsRetainedPrepTree(res.children[i], direction, textScale):
+        if newChildren.len > 0: newChildren[i] = res.children[i]
+        continue
       var chChanged = false
       let pc = prepareRetainedImpl(res.children[i], retained, ownerScope, theme,
                                    direction, textScale, chChanged)
@@ -229,6 +273,61 @@ proc prepareRetainedImpl(w: Widget; retained: var RetainedStateStore;
     if newChildren.len > 0: res.children = newChildren
   changed = local
   if local: res else: w
+
+proc expansionTileNeedsWidgetChange(w: Widget; retained: var RetainedStateStore): bool =
+  if w.id.len == 0: return false
+  var expandedNow = if w.hasExpandedInit: w.expandedInit else: false
+  if w.id in retained:
+    let st = retained.getOrDefault(w.id, RetainedWidgetState())
+    if st.hasExpandedInitR: expandedNow = st.expanded
+  if w.expandedInit != expandedNow or not w.hasExpandedInit: return true
+  false
+
+proc needsRetainedWidgetPrepTree(w: Widget; retained: var RetainedStateStore;
+                                 direction: LayoutDirection; textScale: float32): bool =
+  if textScale != 1.0'f32 or direction == ldRtl: return true
+  case w.kind
+  of wkAnimatedBuilder:
+    if w.animBuilder != nil and w.id.len > 0: return true
+  of wkExpansionTile:
+    if expansionTileNeedsWidgetChange(w, retained): return true
+  of wkPageView, wkTabView, wkTabBar:
+    return true
+  else:
+    discard
+  for i in 0 ..< w.children.len:
+    if needsRetainedWidgetPrepTree(w.children[i], retained, direction, textScale): return true
+  false
+
+proc needsRetainedWidgetPrep*(root: Widget; retained: var RetainedStateStore;
+                              direction: LayoutDirection; textScale: float32): bool =
+  ## True when the retained pre-pass must rebuild any Widget value. Retained-only
+  ## state (expansion/overlay/document) is initialized by ensureRetainedStates.
+  needsRetainedWidgetPrepTree(root, retained, direction, textScale)
+
+proc ensureRetainedStates*(w: Widget; retained: var RetainedStateStore;
+                           ownerScope: string; theme: ThemeData) {.raises.} =
+  ## Initializes retained entries without cloning the Widget tree (used when
+  ## needsRetainedWidgetPrep is false).
+  case w.kind
+  of wkExpansionTile:
+    if w.id.len > 0:
+      let st = cast[ptr RetainedWidgetState](ensureSeenPtr(retained, w.id, ownerScope))
+      if not st[].hasExpandedInitR:
+        st[].expanded = if w.hasExpandedInit: w.expandedInit else: false
+        st[].hasExpandedInitR = true
+  of wkDialog, wkBottomSheet, wkPopupMenu, wkTooltip:
+    if w.id.len > 0:
+      let st = cast[ptr RetainedWidgetState](ensureSeenPtr(retained, w.id, ownerScope))
+      if not st[].hasOverlayInit:
+        st[].overlayOpenR = if w.hasOverlayOpen: w.overlayOpen else: w.kind != wkTooltip
+        st[].hasOverlayInit = true
+  of wkDocument:
+    if w.id.len > 0: adoptDocumentProps(retained, w.id, ownerScope, w)
+  else:
+    discard
+  for i in 0 ..< w.children.len:
+    ensureRetainedStates(w.children[i], retained, ownerScope, theme)
 
 proc prepareRetainedWidgets*(w: Widget; retained: var RetainedStateStore;
                              ownerScope: string; theme: ThemeData;

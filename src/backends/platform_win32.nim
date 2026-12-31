@@ -2,15 +2,15 @@
 ## Layer 3 (backends): imports contracts/*, win32_abi, and std/* ONLY.
 
 when defined(windows):
-  import std/[math, times]
+  import std/[math, monotimes, strutils]
   import contracts/[events, i18n_types, nodes, os_types, style]
-  import ./[platform_common, win32_abi, win32_gl]
+  import ./[app_icon_data, platform_common, win32_abi, win32_gl]
 
   type
     Win32Platform* = ref object
-      hwnd*: HWND
-      hdc*: HDC
-      hglrc*: HGLRC
+      hwnd*: nil HWND
+      hdc*: nil HDC
+      hglrc*: nil HGLRC
       winW*, winH*, minW*, minH*: int32
       dpiScale*: float32
       closed*, f12Pressed*, redrawn*: bool
@@ -19,14 +19,64 @@ when defined(windows):
       keyHead: int
       pendingDrops*: seq[DropFileEvent]
       pendPress*, pendRelease*, mouseDown*: bool
+      moveStarted*, resizing*, grabReleasePending*: bool
       lastMouseX*, lastMouseY*, pendWheel*, pendWheelX*: float32
       pendRightPress*, pendMiddlePress*: bool
-      curArrow, curHand, curIbeam: HCURSOR
+      curArrow, curHand, curIbeam: nil HCURSOR
       curKind: CursorKind
       lastHoverIdx: int
       lastNs: int64
 
-  proc winCursorFor(p: Win32Platform; kind: CursorKind): HCURSOR =
+  proc winCreateIconFromResourceEx(presbits: pointer; dwResSize: uint32;
+                                   fIcon: uint32; dwVer: uint32;
+                                   cxDesired, cyDesired: cint; flags: uint32): nil pointer {.
+    importc: "CreateIconFromResourceEx", stdcall, dynlib: "user32.dll".}
+
+  proc readU16Le(s: string; off: int): uint32 =
+    if off < 0 or off + 2 > s.len: return 0'u32
+    uint32(uint8(s[off])) or (uint32(uint8(s[off + 1])) shl 8)
+
+  proc readU32Le(s: string; off: int): uint32 =
+    if off < 0 or off + 4 > s.len: return 0'u32
+    uint32(uint8(s[off])) or (uint32(uint8(s[off + 1])) shl 8) or
+      (uint32(uint8(s[off + 2])) shl 16) or (uint32(uint8(s[off + 3])) shl 24)
+
+  proc makeIconFromIcoEntry(ico: string; imgOff, imgSize, w: int): nil pointer =
+    if imgOff < 0 or imgSize <= 0 or imgOff + imgSize > ico.len: return nil
+    var data = ico[imgOff ..< imgOff + imgSize]
+    winCreateIconFromResourceEx(cast[pointer](toCString(data)), uint32(imgSize),
+                                1'u32, 0x00030000'u32, cint(w), cint(w), 0'u32)
+
+  proc applyDefaultIconWin32(hwnd: HWND) =
+    if hwnd == nil: return
+    let ico = wispIconIco()
+    if ico.len < 6: return
+    let count = int(readU16Le(ico, 4))
+    if count <= 0: return
+    var smallIcon: nil pointer = nil
+    var bigIcon: nil pointer = nil
+    var bigSize = 0
+    for i in 0 ..< count:
+      let off = 6 + i * 16
+      if off + 16 > ico.len: break
+      let wByte = int(uint8(ico[off]))
+      let w = if wByte == 0: 256 else: wByte
+      let size = int(readU32Le(ico, off + 8))
+      let imgOff = int(readU32Le(ico, off + 12))
+      if size <= 0 or imgOff < 0 or imgOff + size > ico.len: continue
+      if w <= 20 and smallIcon == nil:
+        smallIcon = makeIconFromIcoEntry(ico, imgOff, size, w)
+      elif w >= 24 and w > bigSize:
+        bigSize = w
+        bigIcon = makeIconFromIcoEntry(ico, imgOff, size, if w > 64: 64 else: w)
+    if bigIcon == nil: bigIcon = smallIcon
+    if smallIcon == nil: smallIcon = bigIcon
+    if bigIcon != nil:
+      discard winSendMessageW(hwnd, 0x0080'u32, 1'u64, cast[int64](bigIcon))
+    if smallIcon != nil:
+      discard winSendMessageW(hwnd, 0x0080'u32, 0'u64, cast[int64](smallIcon))
+
+  proc winCursorFor(p: Win32Platform; kind: CursorKind): nil HCURSOR =
     ## ADR-015 full cursor set; IDC_* shapes are shared system cursors.
     case kind
     of ckDefault:
@@ -75,11 +125,22 @@ when defined(windows):
       wpRef.lastMouseY = float32(winSignedWord(uint64(lp) shr 16)) * invS
       wpRef.redrawn = true; return 0
     of WmLButtonDown:
+      wpRef.moveStarted = false
+      wpRef.resizing = false
+      let lw = float32(wpRef.winW) / max(1.0'f32, wpRef.dpiScale)
+      let lh = float32(wpRef.winH) / max(1.0'f32, wpRef.dpiScale)
+      let edges = winEdgeAt(wpRef.lastMouseX, wpRef.lastMouseY, lw, lh)
+      if edges != 0'u32:
+        ## Client-area edge press starts an OS resize grab (CSD windows).
+        wpRef.resizing = true
+        discard startWindowResizeWin32(wpRef, edges)
+        return 0
       discard winSetCapture(hwnd)
       wpRef.mouseDown = true; wpRef.pendPress = true; wpRef.redrawn = true; return 0
     of WmLButtonUp:
       discard winReleaseCapture()
-      wpRef.mouseDown = false; wpRef.pendRelease = true; wpRef.redrawn = true; return 0
+      wpRef.mouseDown = false; wpRef.moveStarted = false; wpRef.resizing = false
+      wpRef.pendRelease = true; wpRef.redrawn = true; return 0
     of WmRButtonDown:
       wpRef.pendRightPress = true; wpRef.redrawn = true; return 0
     of WmRButtonUp, WmMButtonUp: return 0
@@ -141,7 +202,7 @@ when defined(windows):
     ## HKCU\...\Themes\Personalize AppsUseLightTheme (AUDIT Tier 3 OS sync).
     var sub = utf8ToUtf16Le("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize")
     var valName = utf8ToUtf16Le("AppsUseLightTheme")
-    var hkey: pointer = nil
+    var hkey = cast[pointer](nil)
     let hkcu = cast[pointer](cast[int64](cast[int32](0x80000001'i32)))
     if winRegOpenKeyExW(hkcu, addr sub[0], 0'u32, 0x20019'u32, addr hkey) != 0 or hkey == nil:
       return true
@@ -163,23 +224,32 @@ when defined(windows):
     let corner: int32 = 2'i32 ## DWMWCP_ROUND
     discard winDwmSetWindowAttribute(hwnd, 33'u32, cast[pointer](addr corner), 4'u32)
 
-  proc initWin32Platform*(title: string; width, height, minW, minH: int32; hidden = false): Win32Platform =
+  proc initWin32Platform*(title: string; width, height, minW, minH: int32; hidden = false): Win32Platform {.raises.} =
     enablePerMonitorDpi()
     let inst = winGetModuleHandleW(nil)
     var clsName = utf8ToUtf16Le("WispWin32Class")
     var wndTitle = utf8ToUtf16Le(title)
     var wc = WNDCLASSEXW(
       cbSize: uint32(sizeof(WNDCLASSEXW)), style: 0x0023'u32, lpfnWndProc: win32WndProc,
-      hInstance: inst, hCursor: winLoadCursorW(nil, cast[pointer](32512)), lpszClassName: addr clsName[0]
+      cbClsExtra: 0'i32, cbWndExtra: 0'i32,
+      hInstance: inst, hIcon: cast[HICON](nil),
+      hCursor: winLoadCursorW(nil, cast[pointer](32512)),
+      hbrBackground: cast[HBRUSH](nil), lpszMenuName: cast[ptr uint16](nil),
+      lpszClassName: addr clsName[0], hIconSm: cast[HICON](nil)
     )
     discard winRegisterClassExW(addr wc)
-    let p = Win32Platform(winW: width, winH: height, minW: minW, minH: minH, dpiScale: 1.0'f32,
-                          lastNs: int64(epochTime() * 1e9))
+    let p = Win32Platform(hwnd: cast[HWND](nil), hdc: cast[HDC](nil),
+                          hglrc: cast[HGLRC](nil),
+                          winW: width, winH: height, minW: minW, minH: minH,
+                          dpiScale: 1.0'f32,
+                          curArrow: cast[HCURSOR](nil), curHand: cast[HCURSOR](nil),
+                          curIbeam: cast[HCURSOR](nil),
+                          lastNs: getMonoTime().ticks)
     var rc = WINRECT(left: 0, top: 0, right: width, bottom: height)
     discard winAdjustWindowRect(addr rc, WsOverlappedWindow, 0)
     let hwnd = winCreateWindowExW(0'u32, addr clsName[0], addr wndTitle[0], WsOverlappedWindow,
       100, 100, rc.right - rc.left, rc.bottom - rc.top, nil, nil, inst, nil)
-    if hwnd == nil: raise newException(IOError, "Win32 CreateWindowExW failed.")
+    if hwnd == nil: raise IOError
     p.hwnd = hwnd
     p.dpiScale = detectWinDpi(hwnd)
     if p.dpiScale > 1.01'f32:
@@ -189,12 +259,15 @@ when defined(windows):
       discard winSetWindowPos(hwnd, nil, 0, 0, sRc.right - sRc.left, sRc.bottom - sRc.top, 0x0016'u32)
     discard winSetWindowLongPtr(hwnd, -21, cast[int64](p))
     applyWin32DarkTitleBar(hwnd)
+    applyDefaultIconWin32(hwnd)
     winDragAcceptFiles(hwnd, 1)
-    p.hdc = winGetDc(hwnd)
+    let hdc = winGetDc(hwnd)
+    if hdc == nil: raise IOError
+    p.hdc = hdc
     try:
-      p.hglrc = setupWglCoreContext(p.hdc)
-    except CatchableError:
-      discard winReleaseDc(hwnd, p.hdc)
+      p.hglrc = setupWglCoreContext(hdc)
+    except ErrorCode:
+      discard winReleaseDc(hwnd, hdc)
       discard winDestroyWindow(hwnd)
       raise
     p.curArrow = winLoadCursorW(nil, cast[pointer](32512))
@@ -204,7 +277,7 @@ when defined(windows):
     result = p
 
   proc getSizes*(p: Win32Platform): tuple[logicalW, logicalH, drawableW, drawableH: int32] =
-    var r: WINRECT
+    var r = WINRECT(left: 0, top: 0, right: 0, bottom: 0)
     discard winGetClientRect(p.hwnd, addr r)
     let pw = max(1'i32, r.right - r.left); let ph = max(1'i32, r.bottom - r.top)
     let s = max(1.0'f32, p.dpiScale)
@@ -258,36 +331,35 @@ when defined(windows):
     # Closure captures the platform (no threadvar): a second platform must
     # not rebind the first platform's clipboard ops (auditor M6).
     ClipboardOps(
-      getText: proc (): string {.gcsafe, raises: [].} =
-        {.cast(gcsafe).}:
-          if winOpenClipboard(p.hwnd) == 0: return ""
-          let h = winGetClipboardData(CfUnicodeText)
-          if h != nil:
-            let pMem = winGlobalLock(h)
-            if pMem != nil:
-              let uPtr = cast[ptr UncheckedArray[uint16]](pMem)
-              let maxUnits = min(int(winGlobalSize(h) div 2), 1048576)
-              var units: seq[uint16] = @[]
-              var idx = 0
-              while idx < maxUnits and uPtr[idx] != 0'u16: units.add(uPtr[idx]); inc idx
-              result = utf16LeToUtf8(units)
-              discard winGlobalUnlock(h)
-          discard winCloseClipboard(),
-      setText: proc (t: string) {.gcsafe, raises: [].} =
-        {.cast(gcsafe).}:
-          if winOpenClipboard(p.hwnd) == 0: return
-          discard winEmptyClipboard()
-          let units = utf8ToUtf16Le(t)
-          let hMem = winGlobalAlloc(GmemMoveable, csize_t(units.len * 2))
-          if hMem != nil:
-            let dst = winGlobalLock(hMem)
-            if dst != nil:
-              copyMem(dst, unsafeAddr units[0], units.len * 2); discard winGlobalUnlock(hMem)
-              discard winSetClipboardData(CfUnicodeText, hMem)
-            else:
-              # Never publish uninitialized heap contents on lock failure.
-              discard winGlobalFree(hMem)
-          discard winCloseClipboard()
+      getText: proc (): string {.closure, gcsafe, raises: [].} =
+        result = ""
+        if winOpenClipboard(p.hwnd) == 0: return ""
+        let h = winGetClipboardData(CfUnicodeText)
+        if h != nil:
+          let pMem = winGlobalLock(h)
+          if pMem != nil:
+            let uPtr = cast[ptr UncheckedArray[uint16]](pMem)
+            let maxUnits = min(int(winGlobalSize(h) div 2), 1048576)
+            var units: seq[uint16] = @[]
+            var idx = 0
+            while idx < maxUnits and uPtr[idx] != 0'u16: units.add(uPtr[idx]); inc idx
+            result = utf16LeToUtf8(units)
+            discard winGlobalUnlock(h)
+        discard winCloseClipboard(),
+      setText: proc (t: string) {.closure, gcsafe, raises: [].} =
+        if winOpenClipboard(p.hwnd) == 0: return
+        discard winEmptyClipboard()
+        let units = utf8ToUtf16Le(t)
+        let hMem = winGlobalAlloc(GmemMoveable, csize_t(units.len * 2))
+        if hMem != nil:
+          let dst = winGlobalLock(hMem)
+          if dst != nil:
+            copyMem(dst, unsafeAddr units[0], units.len * 2); discard winGlobalUnlock(hMem)
+            discard winSetClipboardData(CfUnicodeText, hMem)
+          else:
+            # Never publish uninitialized heap contents on lock failure.
+            discard winGlobalFree(hMem)
+        discard winCloseClipboard()
     )
 
   proc pollEvents*(p: Win32Platform; timeoutMs: int32; input: var UiInputState;
@@ -295,7 +367,9 @@ when defined(windows):
     input.mouseJustPressed = false; input.mouseJustReleased = false; input.wheelDeltaY = 0.0'f32
     input.wheelDeltaX = 0.0'f32; input.rightMouseDown = false; input.middleMouseDown = false
     keyEv = TextInputEvent(); p.redrawn = false
-    var msg: MSG
+    var msg = MSG(hwnd: cast[HWND](nil), message: 0'u32, wParam: 0'u64,
+                  lParam: 0'i64, time: 0'u32,
+                  pt: WINPOINT(x: 0'i32, y: 0'i32))
     if p.keyHead >= p.keyQueue.len and winPeekMessageW(addr msg, nil, 0, 0, 0) == 0:
       discard winMsgWait(0, nil, 0, uint32(max(0'i32, timeoutMs)), 0x04FF'u32)
     while winPeekMessageW(addr msg, nil, 0, 0, 1) != 0:
@@ -305,6 +379,11 @@ when defined(windows):
     input.mouseJustPressed = p.pendPress; input.mouseJustReleased = p.pendRelease
     input.wheelDeltaY = p.pendWheel; p.pendPress = false; p.pendRelease = false; p.pendWheel = 0.0'f32
     input.wheelDeltaX = p.pendWheelX; p.pendWheelX = 0.0'f32
+    if p.grabReleasePending:
+      p.grabReleasePending = false
+      input.mouseDown = false
+      input.mouseJustReleased = true
+      p.redrawn = true
     input.rightMouseDown = p.pendRightPress; p.pendRightPress = false
     input.middleMouseDown = p.pendMiddlePress; p.pendMiddlePress = false
     if p.keyHead < p.keyQueue.len:
@@ -314,17 +393,34 @@ when defined(windows):
       elif p.keyHead >= 64:
         p.keyQueue = p.keyQueue[p.keyHead .. ^1]; p.keyHead = 0
     hadInput = p.redrawn or input.mouseJustPressed or input.mouseJustReleased
-    let nowNs = int64(epochTime() * 1e9)
+    let nowNs = getMonoTime().ticks
     dt = clamp(float32(nowNs - p.lastNs) / 1.0e9'f32, 0.0'f32, 0.1'f32); p.lastNs = nowNs
     result = not p.closed
 
+  proc syncWin32WindowControls(p: Win32Platform; hoveredId: string;
+                               nodes: openArray[InteractiveNode]) =
+    if p == nil or not p.mouseDown or p.moveStarted or p.resizing: return
+    if inDragRegion(nodes, hoveredId, p.lastMouseX, p.lastMouseY):
+      if startWindowMoveWin32(p):
+        ## WM_NCLBUTTONDOWN loops until release and consumes the button-up;
+        ## synthesize the release next poll so widgets do not stay pressed.
+        p.moveStarted = true
+        p.mouseDown = false
+        p.grabReleasePending = true
+
   proc syncCursor*(p: Win32Platform; hoveredId: string; nodes: openArray[InteractiveNode]) =
-    let want = hoveredCursor(hoveredId, nodes, p.lastHoverIdx)
+    var want = hoveredCursor(hoveredId, nodes, p.lastHoverIdx)
+    if not p.mouseDown:
+      let lw = float32(p.winW) / max(1.0'f32, p.dpiScale)
+      let lh = float32(p.winH) / max(1.0'f32, p.dpiScale)
+      let edges = winEdgeAt(p.lastMouseX, p.lastMouseY, lw, lh)
+      if edges != 0'u32: want = winEdgeCursor(edges)
     if want != p.curKind:
       let cur = winCursorFor(p, want)
       if cur != nil:
         p.curKind = want
         discard winSetCursor(cur)
+    syncWin32WindowControls(p, hoveredId, nodes)
 
   proc popF12Pressed*(p: Win32Platform): bool = (result = p.f12Pressed; p.f12Pressed = false)
   proc popDroppedFiles*(p: Win32Platform): seq[DropFileEvent] = (result = p.pendingDrops; p.pendingDrops.setLen(0))
@@ -333,7 +429,7 @@ when defined(windows):
     discard wglMakeCurrent(nil, nil)
     if p.hglrc != nil: discard wglDeleteContext(p.hglrc)
     if p.hdc != nil: discard winReleaseDc(p.hwnd, p.hdc)
-    discard winDestroyWindow(p.hwnd); p.hwnd = nil
+    discard winDestroyWindow(p.hwnd); p.hwnd = cast[HWND](nil)
 
   proc describeWin32Backend*(): string =
     "Win32 Pure-Nim Backend (user32 + gdi32 + opengl32 + shell32 DragAcceptFiles, 0 external DLLs)"

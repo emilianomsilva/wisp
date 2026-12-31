@@ -1,11 +1,10 @@
-## X11 window controls via _NET_WM_STATE client messages (EWMH) plus direct
-## XMoveResizeWindow for absolute placement.
-## Layer 3 (backends): imports platform_x11 and x11_gl_abi ONLY.
-## Split out of platform_x11 so the audit line cap holds; interactive
-## move/resize grabs are compositor-driven on Wayland and pointer-tracked
-## on X11, so X11 exposes absolute placement instead (see platform_native).
+## X11 window controls via _NET_WM_STATE client messages (EWMH), direct
+## XMoveResizeWindow for absolute placement, and EWMH interactive move/resize.
+## Layer 3 (backends): imports platform_x11, platform_x11_controls and x11_gl_abi.
+## Split out of platform_x11 so the audit line cap holds.
 
-import ./[platform_x11, x11_gl_abi]
+import ./[platform_x11, platform_x11_controls, x11_gl_abi]
+export platform_x11_controls
 
 proc sendNetWmState(p: X11Platform; action: int64; a1, a2: XAtom) =
   if p == nil or p.dpy == nil: return
@@ -41,3 +40,5 @@ proc moveResizeWindowX11*(p: X11Platform; x, y, w, h: int32): bool =
   discard xMoveResizeWindow(p.dpy, p.win, cint(x), cint(y), cuint(w), cuint(h))
   discard xFlush(p.dpy)
   result = true
+
+

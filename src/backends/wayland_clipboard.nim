@@ -11,7 +11,7 @@
 
 import std/posix/posix
 import contracts/[i18n_types, os_types, style]
-import ./[wayland_abi, wayland_clipboard_pipe, wayland_descriptors]
+import ./[platform_common, wayland_abi, wayland_clipboard_pipe, wayland_descriptors]
 export wayland_clipboard_pipe
 
 proc ensureWlDataDevice*(wp: WaylandPlatform)
@@ -85,11 +85,11 @@ proc acceptDndOffer(wp: WaylandPlatform) {.gcsafe, raises: [].} =
   var args = [wlArgU(wp.dndSerial), WlArgument(raw: cast[uint64](mimePtr))]
   let ver = wp.libs.wl.wlProxyVersion(dnd)
   discard wp.wlMarshal(dnd, WlDataOfferAccept,
-                 wp.libs.wl.ifaceDataOffer, ver, 0'u32, addr args[0])
+                 cast[WlInterfacePtr](nil), ver, 0'u32, addr args[0])
   if mime.len > 0 and ver >= 3'u32:
     var actArgs = [wlArgU(3'u32), wlArgU(1'u32)] ## copy|move, preferred=copy
     discard wp.wlMarshal(dnd, WlDataOfferSetActions,
-                   wp.libs.wl.ifaceDataOffer, ver, 0'u32, addr actArgs[0])
+                   cast[WlInterfacePtr](nil), ver, 0'u32, addr actArgs[0])
 
 proc onWlDndEnter(data, dev: pointer; ser: uint32; surf: pointer; x, y: int32; offer: pointer) {.cdecl.} =
   discard (dev, surf)
@@ -195,17 +195,8 @@ proc syncWaylandCursor*(wp: WaylandPlatform; kind: CursorKind) =
   if cursorDevice == nil: return
   var effKind = kind
   if not wp.mouseDown and wp.winW > 0'i32 and wp.winH > 0'i32:
-    let m = 8.0'f32
-    let atTop = wp.lastY <= m
-    let atBottom = wp.lastY >= float32(wp.winH) - m
-    let atLeft = wp.lastX <= m
-    let atRight = wp.lastX >= float32(wp.winW) - m
-    if atTop and atLeft: effKind = ckResizeNWSE
-    elif atTop and atRight: effKind = ckResizeNESW
-    elif atBottom and atLeft: effKind = ckResizeNESW
-    elif atBottom and atRight: effKind = ckResizeNWSE
-    elif atLeft or atRight: effKind = ckResizeEW
-    elif atTop or atBottom: effKind = ckResizeNS
+    let edges = winEdgeAt(wp.lastX, wp.lastY, float32(wp.winW), float32(wp.winH))
+    if edges != 0'u32: effKind = winEdgeCursor(edges)
   let shape =
     case effKind
     of ckText: WpCursorShapeText
@@ -223,10 +214,9 @@ proc syncWaylandCursor*(wp: WaylandPlatform; kind: CursorKind) =
     of ckMove: WpCursorShapeMove
   if shape == wp.lastCursorShape: return
   var args = [wlArgU(wp.enterSerial), wlArgU(shape)] # cursor-shape needs latest wl_pointer.enter serial
-  let cdIface = wp.libs.cursor.ifaceCursorDevice
   let cdVer = wp.libs.wl.wlProxyVersion(cursorDevice)
   discard wp.wlMarshal(cursorDevice, WpCursorShapeDeviceSetShape,
-                 cdIface, cdVer, 0'u32, addr args[0])
+                 cast[WlInterfacePtr](nil), cdVer, 0'u32, addr args[0])
   wp.lastCursorShape = shape
   let dpy = wp.dpy
   if dpy != nil: discard wp.libs.wl.wlFlush(dpy)
@@ -271,16 +261,15 @@ proc wlClipSetFor(wp: WaylandPlatform; t: string) {.gcsafe, raises: [].} =
     action: proc (d, s: pointer; act: uint32) {.cdecl.} = discard (d, s, act))
   discard wp.libs.wl.wlAddListener(source, addr wp.dataSrcL, cast[pointer](wp))
   var offerArgs = [wlArgS("text/plain;charset=utf-8".cstring)]
-  discard wp.wlMarshal(source, WlDataSourceOffer, wp.libs.wl.ifaceDataSource,
+  discard wp.wlMarshal(source, WlDataSourceOffer, cast[WlInterfacePtr](nil),
                  wp.libs.wl.wlProxyVersion(source), 0'u32, addr offerArgs[0])
   var offerArgs2 = [wlArgS("text/plain".cstring)]
-  discard wp.wlMarshal(source, WlDataSourceOffer, wp.libs.wl.ifaceDataSource,
+  discard wp.wlMarshal(source, WlDataSourceOffer, cast[WlInterfacePtr](nil),
                  wp.libs.wl.wlProxyVersion(source), 0'u32, addr offerArgs2[0])
   var selArgs = [wlArgP(source), wlArgU(wp.lastSerial)]
-  let devIface = wp.libs.wl.ifaceDataDevice
   let devVer = wp.libs.wl.wlProxyVersion(dev)
   discard wp.wlMarshal(dev, WlDataDeviceSetSelection,
-                 devIface, devVer, 0'u32, addr selArgs[0])
+                 cast[WlInterfacePtr](nil), devVer, 0'u32, addr selArgs[0])
   wp.clipSource = source
   let dpy = wp.dpy
   if dpy != nil: discard wp.libs.wl.wlFlush(dpy)

@@ -16,6 +16,23 @@ proc parseJsonColorObj(j: JsonNode; fallback: Color): Color =
     b: uint8(clamp(getInt(getFieldJ(j, "b"), int(fallback.b)), 0, 255)),
     a: uint8(clamp(getInt(getFieldJ(j, "a"), int(fallback.a)), 0, 255))
   )
+proc readColorToken(obj: JsonNode; key: string; dst: var Color) =
+  if hasFieldJ(obj, key): dst = parseJsonColorObj(getFieldJ(obj, key), dst)
+
+proc readFloatToken(obj: JsonNode; key: string; lo, hi: float32; dst: var float32) =
+  if hasFieldJ(obj, key) and getFieldJ(obj, key).kind in {JInt, JFloat}:
+    dst = clamp(float32(getFieldJ(obj, key).getFloat()), lo, hi)
+
+proc readWeightToken(obj: JsonNode; key: string; dst: var int32) =
+  if hasFieldJ(obj, key) and getFieldJ(obj, key).kind in {JInt, JFloat}:
+    let v = int(getInt(getFieldJ(obj, key), int(dst)))
+    dst = int32(max(100, min(900, v)))
+
+proc readAlphaToken(obj: JsonNode; key: string; dst: var uint8) =
+  if hasFieldJ(obj, key) and getFieldJ(obj, key).kind in {JInt, JFloat}:
+    let v = int(getInt(getFieldJ(obj, key), int(dst)))
+    dst = uint8(max(0, min(255, v)))
+
 proc parseThemeTokensNode*(obj: JsonNode; base = defaultDarkTheme()): ThemeData =
   result = base
   if kind(obj) != JObject: return
@@ -69,6 +86,62 @@ proc parseThemeTokensNode*(obj: JsonNode; base = defaultDarkTheme()): ThemeData 
     result.radiusLg = clamp(float32(getFieldJ(obj, "radiusLg").getFloat()), 0.0'f32, 40.0'f32)
   if hasFieldJ(obj, "radiusXl") and getFieldJ(obj, "radiusXl").kind in {JInt, JFloat}:
     result.radiusXl = clamp(float32(getFieldJ(obj, "radiusXl").getFloat()), 0.0'f32, 40.0'f32)
+  ## Detail design tokens: strokes, spacing, type, controls, state, elevation.
+  readFloatToken(obj, "borderWidth", 0.0'f32, 8.0'f32, result.borderWidth)
+  readFloatToken(obj, "borderWidthFocus", 0.0'f32, 8.0'f32, result.borderWidthFocus)
+  readFloatToken(obj, "focusRingWidth", 0.0'f32, 8.0'f32, result.focusRingWidth)
+  readFloatToken(obj, "focusRingOffset", 0.0'f32, 8.0'f32, result.focusRingOffset)
+  readFloatToken(obj, "spacingXs", 0.0'f32, 64.0'f32, result.spacingXs)
+  readFloatToken(obj, "spacingSm", 0.0'f32, 64.0'f32, result.spacingSm)
+  readFloatToken(obj, "spacingLg", 0.0'f32, 96.0'f32, result.spacingLg)
+  readFloatToken(obj, "spacingXl", 0.0'f32, 128.0'f32, result.spacingXl)
+  readFloatToken(obj, "fontSizeXs", 8.0'f32, 32.0'f32, result.fontSizeXs)
+  readFloatToken(obj, "fontSizeSm", 8.0'f32, 32.0'f32, result.fontSizeSm)
+  readFloatToken(obj, "fontSizeLg", 10.0'f32, 48.0'f32, result.fontSizeLg)
+  readFloatToken(obj, "fontSizeDisplay", 12.0'f32, 72.0'f32, result.fontSizeDisplay)
+  readFloatToken(obj, "lineHeightRatio", 1.0'f32, 2.0'f32, result.lineHeightRatio)
+  readWeightToken(obj, "fontWeightRegular", result.fontWeightRegular)
+  readWeightToken(obj, "fontWeightMedium", result.fontWeightMedium)
+  readWeightToken(obj, "fontWeightSemiBold", result.fontWeightSemiBold)
+  readWeightToken(obj, "fontWeightBold", result.fontWeightBold)
+  readWeightToken(obj, "fontWeightHeavy", result.fontWeightHeavy)
+  readFloatToken(obj, "controlHeightXs", 12.0'f32, 64.0'f32, result.controlHeightXs)
+  readFloatToken(obj, "controlHeightSm", 12.0'f32, 64.0'f32, result.controlHeightSm)
+  readFloatToken(obj, "controlHeightMd", 16.0'f32, 96.0'f32, result.controlHeightMd)
+  readFloatToken(obj, "iconSizeSm", 8.0'f32, 64.0'f32, result.iconSizeSm)
+  readFloatToken(obj, "iconSizeMd", 8.0'f32, 96.0'f32, result.iconSizeMd)
+  readFloatToken(obj, "iconButtonSize", 8.0'f32, 128.0'f32, result.iconButtonSize)
+  readFloatToken(obj, "stateHoverAlpha", 0.0'f32, 1.0'f32, result.stateHoverAlpha)
+  readFloatToken(obj, "stateActiveAlpha", 0.0'f32, 1.0'f32, result.stateActiveAlpha)
+  readFloatToken(obj, "disabledOpacity", 0.0'f32, 1.0'f32, result.disabledOpacity)
+  readFloatToken(obj, "motionFast", 0.01'f32, 2.0'f32, result.motionFast)
+  readFloatToken(obj, "motionNormal", 0.01'f32, 2.0'f32, result.motionNormal)
+  readFloatToken(obj, "motionSlow", 0.01'f32, 2.0'f32, result.motionSlow)
+  readFloatToken(obj, "tooltipDelay", 0.0'f32, 2.0'f32, result.tooltipDelay)
+  readFloatToken(obj, "tooltipDismiss", 0.0'f32, 2.0'f32, result.tooltipDismiss)
+  readColorToken(obj, "overlayScrim", result.overlayScrim)
+  readColorToken(obj, "syntaxKeyword", result.syntaxKeyword)
+  readColorToken(obj, "syntaxString", result.syntaxString)
+  readColorToken(obj, "syntaxComment", result.syntaxComment)
+  readColorToken(obj, "syntaxNumber", result.syntaxNumber)
+  readColorToken(obj, "syntaxHeading", result.syntaxHeading)
+  readColorToken(obj, "syntaxLink", result.syntaxLink)
+  readFloatToken(obj, "shadowLowOffsetY", 0.0'f32, 32.0'f32, result.shadowLowOffsetY)
+  readFloatToken(obj, "shadowLowBlur", 0.0'f32, 96.0'f32, result.shadowLowBlur)
+  readAlphaToken(obj, "shadowLowAlpha", result.shadowLowAlpha)
+  readFloatToken(obj, "shadowMidOffsetY", 0.0'f32, 32.0'f32, result.shadowMidOffsetY)
+  readFloatToken(obj, "shadowMidBlur", 0.0'f32, 96.0'f32, result.shadowMidBlur)
+  readAlphaToken(obj, "shadowMidAlpha", result.shadowMidAlpha)
+  readFloatToken(obj, "shadowHighOffsetY", 0.0'f32, 48.0'f32, result.shadowHighOffsetY)
+  readFloatToken(obj, "shadowHighBlur", 0.0'f32, 128.0'f32, result.shadowHighBlur)
+  readAlphaToken(obj, "shadowHighAlpha", result.shadowHighAlpha)
+  if hasFieldJ(obj, "windowControl") and kind(getFieldJ(obj, "windowControl")) == JObject:
+    let wc = getFieldJ(obj, "windowControl")
+    readFloatToken(wc, "width", 12.0'f32, 96.0'f32, result.windowControl.width)
+    readFloatToken(wc, "height", 12.0'f32, 96.0'f32, result.windowControl.height)
+    readFloatToken(wc, "iconSize", 6.0'f32, 48.0'f32, result.windowControl.iconSize)
+    readFloatToken(wc, "borderWidth", 0.0'f32, 8.0'f32, result.windowControl.borderWidth)
+
 proc parseThemeFromJson*(jsonText: string; base = defaultDarkTheme(); useLightKey = false): ThemeData =
   let effBase = if useLightKey and base == defaultDarkTheme(): defaultLightTheme() else: base
   result = effBase
@@ -82,34 +155,63 @@ proc parseThemeFromJson*(jsonText: string; base = defaultDarkTheme(); useLightKe
     return parseThemeTokensNode(doc, effBase)
   except ErrorCode:
     result = effBase
+proc applyPressFeedback*(st: var VisualStyle) {.inline.} =
+  ## Subtle pressed scale; animator interpolates via tpTransform using the
+  ## theme motion duration.
+  st.hasTransform = true
+  st.transform = Transform2D(translateX: 0.0'f32, translateY: 0.0'f32,
+                             scaleX: 0.985'f32, scaleY: 0.985'f32,
+                             rotationRad: 0.0'f32, originX: 0.0'f32, originY: 0.0'f32)
+
+proc applyFocusRing*(st: var VisualStyle; t: ThemeData) {.inline.} =
+  ## Shared keyboard focus treatment: border + exterior ring from theme tokens.
+  st.borderWidth = t.borderWidthFocus
+  st.borderColor = t.accent
+  st.outlineColor = t.focusRing
+  st.outlineWidth = t.focusRingWidth
+  st.outlineOffset = t.focusRingOffset
+
 proc baseVisualStyle*(t: ThemeData; bg, brd, fg: Color; fontWeight = 500'i32;
-                      fontSize = 0.0'f32; borderW = 1.0'f32; radius = -1.0'f32;
+                      fontSize = 0.0'f32; borderW = -1.0'f32; radius = -1.0'f32;
                       pad = EdgeInsets(); align = taLeft;
                       monospace = false): VisualStyle =
   let fs = if fontSize > 0.0'f32: fontSize else: t.fontSizeBase
   let rad = if radius >= 0.0'f32: radius else: t.radiusMd
+  let bw = if borderW >= 0.0'f32: borderW else: t.borderWidth
   VisualStyle(
     bgColor: bg, borderColor: brd, textColor: fg, selectionColor: t.selectionColor,
-    borderWidth: borderW, radius: rad, fontSize: fs, lineHeight: fs * 1.25'f32,
+    borderWidth: bw, radius: rad, fontSize: fs, lineHeight: fs * t.lineHeightRatio,
     fontWeight: fontWeight, monospace: monospace, opacity: 1.0'f32, padding: pad, textAlign: align
   )
-proc shadowForElevation*(level: int32): BoxShadow =
-  ## Deterministic elevation shadows (levels 0..3, higher clamps to 3).
+proc shadowForElevation*(t: ThemeData; level: int32): BoxShadow =
+  ## Deterministic elevation shadows (levels 0..3, higher clamps to 3) from
+  ## ThemeData effects tokens.
   if level <= 0'i32:
     BoxShadow(color: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: 0'u8), offsetX: 0.0'f32,
               offsetY: 0.0'f32, blurRadius: 0.0'f32, spreadRadius: 0.0'f32, inset: false)
   elif level == 1'i32:
-    BoxShadow(color: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: 70'u8), offsetX: 0.0'f32,
-              offsetY: 2.0'f32, blurRadius: 8.0'f32, spreadRadius: 0.0'f32, inset: false)
+    BoxShadow(color: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: t.shadowLowAlpha),
+              offsetX: 0.0'f32, offsetY: t.shadowLowOffsetY, blurRadius: t.shadowLowBlur,
+              spreadRadius: 0.0'f32, inset: false)
   elif level == 2'i32:
-    BoxShadow(color: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: 90'u8), offsetX: 0.0'f32,
-              offsetY: 4.0'f32, blurRadius: 16.0'f32, spreadRadius: 0.0'f32, inset: false)
+    BoxShadow(color: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: t.shadowMidAlpha),
+              offsetX: 0.0'f32, offsetY: t.shadowMidOffsetY, blurRadius: t.shadowMidBlur,
+              spreadRadius: 0.0'f32, inset: false)
   else:
-    BoxShadow(color: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: 110'u8), offsetX: 0.0'f32,
-              offsetY: 8.0'f32, blurRadius: 24.0'f32, spreadRadius: 0.0'f32, inset: false)
+    BoxShadow(color: Color(r: 0'u8, g: 0'u8, b: 0'u8, a: t.shadowHighAlpha),
+              offsetX: 0.0'f32, offsetY: t.shadowHighOffsetY, blurRadius: t.shadowHighBlur,
+              spreadRadius: 0.0'f32, inset: false)
+proc shadowForElevation*(level: int32): BoxShadow {.inline.} =
+  ## Backward-compatible default-theme elevation (use the ThemeData overload
+  ## in themed code).
+  shadowForElevation(defaultDarkTheme(), level)
+proc withElevation*(t: ThemeData; st: VisualStyle; level: int32): VisualStyle {.inline.} =
+  var r = st
+  r.shadow = shadowForElevation(t, level)
+  r
 proc withElevation*(st: VisualStyle; level: int32): VisualStyle {.inline.} =
   var r = st
-  r.shadow = shadowForElevation(level)
+  r.shadow = shadowForElevation(defaultDarkTheme(), level)
   r
 func linearChannel(chan: uint8): float32 {.inline.} =
   let c01 = float32(chan) / 255.0'f32
@@ -136,36 +238,44 @@ proc stateLayer*(base: Color; overlay: Color; alpha01: float32): Color =
     b: uint8(clamp(round(float32(base.b) * inv + float32(overlay.b) * t), 0.0'f32, 255.0'f32)),
     a: base.a)
 proc defaultFallbackVisualStyle*(): VisualStyle =
-  baseVisualStyle(defaultDarkTheme(), Color(), Color(), rgbC(237, 242, 247),
-                  500'i32, 14.0'f32, 0.0'f32, 0.0'f32)
+  let t = defaultDarkTheme()
+  baseVisualStyle(t, Color(), Color(), rgbC(237, 242, 247),
+                  t.fontWeightMedium, t.fontSizeBase, 0.0'f32, 0.0'f32)
 proc buttonThemeStyles*(t: ThemeData; variant: ButtonVariant): tuple[norm, hov, act: VisualStyle] =
-  let pad = EdgeInsets(top: 8.0'f32, right: 16.0'f32, bottom: 8.0'f32, left: 16.0'f32)
+  let pad = EdgeInsets(top: t.spacingSm, right: t.spacingMd,
+                       bottom: t.spacingSm, left: t.spacingMd)
+  let bw = t.borderWidth
+  let reg = t.fontWeightMedium
+  let semi = t.fontWeightSemiBold
+  let bold = t.fontWeightBold
+  let hovA = t.stateHoverAlpha
+  let actA = t.stateActiveAlpha
   case variant
   of bvDefault:
     ## AUDIT §4.2: hover is an alpha state layer over the normal fill (the old
     ## code used the border color as a solid hover fill).
-    (baseVisualStyle(t, t.bgElevated, t.border, t.textMain, 600'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, stateLayer(t.bgElevated, t.textMain, 0.08'f32), t.accent, t.textMain, 600'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, stateLayer(t.bgElevated, t.textMain, 0.16'f32), t.accentActive, t.textMain, 600'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter))
+    (baseVisualStyle(t, t.bgElevated, t.border, t.textMain, semi, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, stateLayer(t.bgElevated, t.textMain, hovA), t.accent, t.textMain, semi, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, stateLayer(t.bgElevated, t.textMain, actA), t.accentActive, t.textMain, semi, 0.0'f32, bw, t.radiusMd, pad, taCenter))
   of bvPrimary:
     ## AUDIT §4.2: normal/hover/active are three distinct AA fills.
     let fg = t.onAccent
-    (baseVisualStyle(t, t.accent, t.accent, fg, 700'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, t.accentHover, t.accentHover, fg, 700'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, t.accentActive, t.accentActive, fg, 700'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter))
+    (baseVisualStyle(t, t.accent, t.accent, fg, bold, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, t.accentHover, t.accentHover, fg, bold, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, t.accentActive, t.accentActive, fg, bold, 0.0'f32, bw, t.radiusMd, pad, taCenter))
   of bvNav:
-    (baseVisualStyle(t, rgbC(0, 0, 0, 0), rgbC(0, 0, 0, 0), t.textMuted, 600'i32, 0.0'f32, 0.0'f32, t.radiusSm, pad, taLeft),
-     baseVisualStyle(t, t.bgElevated, t.border, t.textMain, 600'i32, 0.0'f32, 1.0'f32, t.radiusSm, pad, taLeft),
-     baseVisualStyle(t, t.bgSurface, t.accent, t.accentFg, 600'i32, 0.0'f32, 1.0'f32, t.radiusSm, pad, taLeft))
+    (baseVisualStyle(t, rgbC(0, 0, 0, 0), rgbC(0, 0, 0, 0), t.textMuted, semi, 0.0'f32, 0.0'f32, t.radiusSm, pad, taLeft),
+     baseVisualStyle(t, t.bgElevated, t.border, t.textMain, semi, 0.0'f32, bw, t.radiusSm, pad, taLeft),
+     baseVisualStyle(t, t.bgSurface, t.accent, t.accentFg, semi, 0.0'f32, bw, t.radiusSm, pad, taLeft))
   of bvGhost:
-    (baseVisualStyle(t, rgbC(0, 0, 0, 0), t.border, t.textMain, 500'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, t.bgElevated, t.accent, t.textMain, 500'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, t.bgSurface, t.accentActive, t.textMain, 500'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter))
+    (baseVisualStyle(t, rgbC(0, 0, 0, 0), t.border, t.textMain, reg, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, t.bgElevated, t.accent, t.textMain, reg, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, t.bgSurface, t.accentActive, t.textMain, reg, 0.0'f32, bw, t.radiusMd, pad, taCenter))
   of bvDanger:
     let fg = t.onDanger
-    (baseVisualStyle(t, t.danger, t.dangerHover, fg, 700'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, t.dangerHover, t.dangerHover, fg, 700'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter),
-     baseVisualStyle(t, t.dangerActive, t.dangerActive, fg, 700'i32, 0.0'f32, 1.0'f32, t.radiusMd, pad, taCenter))
+    (baseVisualStyle(t, t.danger, t.dangerHover, fg, bold, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, t.dangerHover, t.dangerHover, fg, bold, 0.0'f32, bw, t.radiusMd, pad, taCenter),
+     baseVisualStyle(t, t.dangerActive, t.dangerActive, fg, bold, 0.0'f32, bw, t.radiusMd, pad, taCenter))
 proc isDangerRedFill(c: Color): bool {.inline.} =
   c.a > 128'u8 and int(c.r) > int(c.g) + 55 and int(c.r) > int(c.b) + 55
 proc isSaturatedBrandFill(c: Color): bool {.inline.} =

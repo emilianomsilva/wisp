@@ -2,7 +2,7 @@
 ## Specification: docs/09_WEBVIEW_PARITY_VISION.md Phase 9 & spec/ir_schema_v2.json.
 import std/[math, strutils, unicode]
 import contracts/[draw_cmd, events, geometry, i18n_types, nodes, style, typography_types]
-import ./[draw_primitives, text_input, text_utf8, text_wrap]
+import ./[draw_primitives, syntax_highlight, text_input, text_utf8, text_wrap]
 export typography_types ## VisualLine/DecorationRun/TextAreaState live in contracts
 export text_wrap ## wrapTextLines/ensureTextAreaWrap/visualLineForCaret (ADR-011 split)
 const
@@ -235,5 +235,5 @@ proc processTextAreaInput*(node: var InteractiveNode; state: var UiInputState;
     ensureTaCaretVisible(node, vLines, measure)
     state.caretBlinkTimer = 0.0'f32; state.caretVisible = true
   if changed:
-    events.add(UiEvent(kind: evChange, targetId: node.id, rowIndex: NoRow))
+    events.add(UiEvent(kind: evChange, targetId: node.id, payload: node.text, rowIndex: NoRow))
 include ./multiline_text_draw_inc

@@ -18,31 +18,30 @@ proc listTile*(id: string; title: string; subtitle = "";
   ## AUDIT §5.2: title/subtitle hierarchy (600-weight title, smaller muted
   ## subtitle) and an interactive button node (hover/press/click).
   var titleW = text(id = id & ":title", text = title, theme = theme)
-  titleW.styleNormal.fontWeight = 600'i32
+  titleW.styleNormal.fontWeight = theme.fontWeightSemiBold
   var inner: seq[Widget] = @[titleW]
   if subtitle.len > 0:
     var subW = text(id = id & ":subtitle", text = subtitle, theme = theme)
     subW.styleNormal = baseVisualStyle(theme, Color(), Color(), theme.textMuted,
-                                       400'i32, max(10.0'f32, theme.fontSizeBase - 2.0'f32),
+                                       theme.fontWeightRegular,
+                                       max(theme.fontSizeXs, theme.fontSizeBase - 2.0'f32),
                                        0.0'f32, 0.0'f32)
     subW.hasExplicitStyle = true
     inner.add(subW)
   var rowCh: seq[Widget] = @[]
   if visW(leading): rowCh.add(leading)
-  rowCh.add(column(id = id & ":texts", gap = 2.0'f32, children = inner))
+  rowCh.add(column(id = id & ":texts", gap = theme.spacingXs / 2.0'f32, children = inner))
   rowCh.add(expanded(child = sizedBox()))
   if visW(trailing): rowCh.add(trailing)
+  let reg = theme.fontWeightRegular
   let sty = baseVisualStyle(theme, theme.bgSurface, theme.border, theme.textMain,
-                            400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                            reg, 0.0'f32, theme.borderWidth, theme.radiusMd)
   let styHov = baseVisualStyle(theme, theme.bgElevated, theme.accent, theme.textMain,
-                               400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                               reg, 0.0'f32, theme.borderWidth, theme.radiusMd)
   var styAct = styHov
   styAct.bgColor = theme.bgApp
   var styFoc = styHov
-  styFoc.borderWidth = 2.0'f32
-  styFoc.outlineColor = theme.focusRing
-  styFoc.outlineWidth = 2.0'f32
-  styFoc.outlineOffset = 2.0'f32
+  applyFocusRing(styFoc, theme)
   Widget(id: id, kind: wkListTile, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, styleHover: styHov, styleActive: styAct, styleFocus: styFoc,
          hasExplicitStyle: true, text: title, cursor: ckPointer,
@@ -51,18 +50,18 @@ proc listTile*(id: string; title: string; subtitle = "";
 
 proc card*(id: string; child: Widget; theme = defaultDarkTheme()): Widget =
   requireWidgetId(id, "card")
-  let sty = withElevation(baseVisualStyle(theme, theme.bgElevated, theme.border, theme.textMain,
-                            400'i32, 0.0'f32, 1.0'f32, theme.radiusLg), 1'i32)
+  let sty = withElevation(theme, baseVisualStyle(theme, theme.bgElevated, theme.border, theme.textMain,
+                            theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusLg), 1'i32)
   Widget(id: id, kind: wkCard, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, hasExplicitStyle: true, visible: true,
-         children: @[padding(padAll(16.0'f32), child)])
+         children: @[padding(padAll(theme.spacingMd), child)])
 
 proc expansionTile*(id: string; header: Widget; body: Widget; initiallyExpanded = false;
                     theme = defaultDarkTheme();
                     onEvent: nil proc (ev: UiEvent) {.closure.} = nil): Widget =
   requireWidgetId(id, "expansionTile")
   let sty = baseVisualStyle(theme, theme.bgElevated, theme.border, theme.textMain,
-                            400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                            theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusMd)
   Widget(id: id, kind: wkExpansionTile, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, hasExplicitStyle: true, onEvent: onEvent,
          expandedInit: initiallyExpanded, hasExpandedInit: true, visible: true,
@@ -74,15 +73,15 @@ proc stepper*(id: string; stepTitles: seq[string]; currentStep = 0'i32;
   var rows: seq[Widget] = @[]
   for i, t in stepTitles:
     ## AUDIT §5.2: status glyphs + step numbers (was ASCII "done:/now:/todo:").
-    let (glyph, wgt, colr) = if int32(i) < currentStep: ("✓", 400'i32, theme.success)
-                             elif int32(i) == currentStep: ("●", 700'i32, theme.accentFg)
-                             else: ("○", 400'i32, theme.textMuted)
+    let (glyph, wgt, colr) = if int32(i) < currentStep: ("✓", theme.fontWeightRegular, theme.success)
+                             elif int32(i) == currentStep: ("●", theme.fontWeightBold, theme.accentFg)
+                             else: ("○", theme.fontWeightRegular, theme.textMuted)
     var stepW = text(id = id & ":step:" & $i, text = glyph & " " & $(i + 1) & ". " & t, theme = theme)
     stepW.styleNormal.fontWeight = wgt
     stepW.styleNormal.textColor = colr
-    rows.add(row(id = id & ":steprow:" & $i, gap = 4.0'f32, children = @[stepW]))
+    rows.add(row(id = id & ":steprow:" & $i, gap = theme.spacingXs, children = @[stepW]))
   let sty = baseVisualStyle(theme, theme.bgSurface, Color(), theme.textMain,
-                            400'i32, 0.0'f32, 0.0'f32, 0.0'f32)
+                            theme.fontWeightRegular, 0.0'f32, 0.0'f32, 0.0'f32)
   Widget(id: id, kind: wkStepper, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, hasExplicitStyle: true, visible: true, children: rows)
 
@@ -147,7 +146,7 @@ proc datePicker*(id: string; year: int32; month: int32; day: int32;
   var wi = 0
   proc flushRow(rows: var seq[Widget]; cur: var seq[Widget]; idx: var int) {.closure.} =
     if cur.len > 0:
-      rows.add(row(id = id & ":week:" & $idx, gap = 4.0'f32, children = cur))
+      rows.add(row(id = id & ":week:" & $idx, gap = theme.spacingXs, children = cur))
       cur = @[]
       inc idx
   for _ in 0 ..< lead:
@@ -157,7 +156,7 @@ proc datePicker*(id: string; year: int32; month: int32; day: int32;
     var dayBtn = button(id & ":day:" & $d, $d, "", selVariant(d == dSel),
                         fixedW = 36.0'f32, fixedH = 28.0'f32,
                         theme = theme)
-    let cellPad = padAll(2.0'f32)
+    let cellPad = padAll(theme.spacingXs / 2.0'f32)
     dayBtn.styleNormal.padding = cellPad
     dayBtn.styleHover.padding = cellPad
     dayBtn.styleActive.padding = cellPad
@@ -173,18 +172,18 @@ proc datePicker*(id: string; year: int32; month: int32; day: int32;
   for wdName in ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]:
     var wdW = text(id = id & ":wd:" & wdName, text = wdName, theme = theme)
     wdW.styleNormal.textColor = theme.textMuted
-    wdW.styleNormal.fontWeight = 600'i32
+    wdW.styleNormal.fontWeight = theme.fontWeightSemiBold
     wdW.styleNormal.textAlign = taCenter
     wdW.fixedW = 36.0'f32
     wdBtns.add(wdW)
-  colCh.add(row(id = id & ":weekdayhdr", gap = 4.0'f32, children = wdBtns))
+  colCh.add(row(id = id & ":weekdayhdr", gap = theme.spacingXs, children = wdBtns))
   for r in weekRows: colCh.add(r)
   let sty = baseVisualStyle(theme, theme.bgElevated, theme.border, theme.textMain,
-                            400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                            theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusMd)
   Widget(id: id, kind: wkDatePicker, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, hasExplicitStyle: true,
          accentColor: theme.accent, visible: true,
-         children: @[column(id = id & ":col", gap = 4.0'f32, padding = padAll(8.0'f32), children = colCh)])
+         children: @[column(id = id & ":col", gap = theme.spacingXs, padding = padAll(theme.spacingSm), children = colCh)])
 
 func twoDigit(v: int32): string {.inline.} =
   if v < 10'i32: "0" & $v else: $v
@@ -209,7 +208,7 @@ proc timePicker*(id: string; hour: int32; minute: int32;
     result = button(cid, label, "", selVariant(sel), fixedW = 40.0'f32, fixedH = 28.0'f32,
                     onPress = pressCb,
                     theme = theme)
-    let cellPad = padAll(2.0'f32)
+    let cellPad = padAll(theme.spacingXs / 2.0'f32)
     result.styleNormal.padding = cellPad
     result.styleHover.padding = cellPad
     result.styleActive.padding = cellPad
@@ -219,26 +218,26 @@ proc timePicker*(id: string; hour: int32; minute: int32;
   for h in 0'i32 .. 23'i32:
     hRow.add(cellBtn(id & ":hour:" & $h, twoDigit(h), h == hSel, h * 60'i32 + mSel))
     if hRow.len == 8:
-      hourRows.add(row(id = id & ":hours:" & $hourRows.len, gap = 4.0'f32, children = hRow))
+      hourRows.add(row(id = id & ":hours:" & $hourRows.len, gap = theme.spacingXs, children = hRow))
       hRow = @[]
   if hRow.len > 0:
-    hourRows.add(row(id = id & ":hours:" & $hourRows.len, gap = 4.0'f32, children = hRow))
+    hourRows.add(row(id = id & ":hours:" & $hourRows.len, gap = theme.spacingXs, children = hRow))
   var minRows: seq[Widget] = @[]
   var mRow: seq[Widget] = @[]
   for m in 0'i32 .. 55'i32:
     if m mod 5'i32 != 0'i32: continue
     mRow.add(cellBtn(id & ":min:" & $m, twoDigit(m), m == mSel, hSel * 60'i32 + m))
     if mRow.len == 6:
-      minRows.add(row(id = id & ":mins:" & $minRows.len, gap = 4.0'f32, children = mRow))
+      minRows.add(row(id = id & ":mins:" & $minRows.len, gap = theme.spacingXs, children = mRow))
       mRow = @[]
   if mRow.len > 0:
-    minRows.add(row(id = id & ":mins:" & $minRows.len, gap = 4.0'f32, children = mRow))
+    minRows.add(row(id = id & ":mins:" & $minRows.len, gap = theme.spacingXs, children = mRow))
   var colCh: seq[Widget] = @[
     text(id = id & ":val", text = twoDigit(hSel) & ":" & twoDigit(mSel), theme = theme)]
   for r in hourRows: colCh.add(r)
   for r in minRows: colCh.add(r)
   let sty = baseVisualStyle(theme, theme.bgElevated, theme.border, theme.textMain,
-                            400'i32, 0.0'f32, 1.0'f32, theme.radiusMd)
+                            theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusMd)
   Widget(id: id, kind: wkTimePicker, fixedW: -1.0'f32, fixedH: -1.0'f32,
          styleNormal: sty, hasExplicitStyle: true,
          accentColor: theme.accent, visible: true,

@@ -42,7 +42,9 @@ proc emitDecoratedTextLine(node: InteractiveNode; vl: VisualLine; ly: float32;
   ## before this proc), segment backgrounds, segment text, underlines, then
   ## the caret (emitted by the caller after). Segment x offsets reuse the
   ## line-local linePrefixWidth so wrapped lines measure from their own start.
-  let segs = decorationSegmentsForVisualLine(vl, node.taState.decorations)
+  let runs = if node.taState.decorations.len > 0: node.taState.decorations
+             else: node.taState.syntaxRuns
+  let segs = decorationSegmentsForVisualLine(vl, runs)
   var starts = addr decStartsScratch
   var ends = addr decEndsScratch
   starts[].setLen(0); ends[].setLen(0)
@@ -83,6 +85,55 @@ proc emitDecoratedTextLine(node: InteractiveNode; vl: VisualLine; ly: float32;
                        strokeColor: resolvedUnderlineColor(segs[i], effOpacity, effText),
                        strokeWidth: 1.0'f32))
 
+func syntaxPaletteHash(spec: TextAreaSpec): uint32 =
+  result = 2166136261'u32
+  let cols = [spec.syntaxKeyword, spec.syntaxString, spec.syntaxComment,
+              spec.syntaxNumber, spec.syntaxHeading, spec.syntaxLink]
+  for c in cols:
+    for ch in [c.r, c.g, c.b, c.a]:
+      result = (result xor uint32(ch)) * 16777619'u32
+
+proc ensureTextAreaSyntax(node: var InteractiveNode) =
+  ## Caches highlight runs keyed on text revision/size, language and palette.
+  ## Zero allocation on steady-state frames; only recomputed when the text or
+  ## theme changes. No cache is kept for plain text areas (syntaxLang slNone).
+  let lang = node.textArea.syntaxLang
+  if lang == slNone:
+    if node.taState.syntaxCacheValid:
+      node.taState.syntaxRuns.setLen(0)
+      node.taState.syntaxLines.setLen(0)
+      node.taState.syntaxCacheValid = false
+    return
+  let palHash = syntaxPaletteHash(node.textArea)
+  let bytes = int32(node.text.len)
+  let rev = node.taState.textRevision
+  if node.taState.syntaxCacheValid and
+     node.taState.syntaxCacheTextBytes == bytes and
+     node.taState.syntaxCacheTextRevision == rev and
+     node.taState.syntaxCacheLang == int32(ord(lang)) and
+     node.taState.syntaxCachePaletteHash == palHash:
+    return
+  let paletteOrLangChanged = not node.taState.syntaxCacheValid or
+    node.taState.syntaxCacheLang != int32(ord(lang)) or
+    node.taState.syntaxCachePaletteHash != palHash
+  if paletteOrLangChanged:
+    node.taState.syntaxLines.setLen(0)
+  let pal = SyntaxPalette(
+    keyword: node.textArea.syntaxKeyword,
+    stringColor: node.textArea.syntaxString,
+    comment: node.textArea.syntaxComment,
+    number: node.textArea.syntaxNumber,
+    heading: node.textArea.syntaxHeading,
+    link: node.textArea.syntaxLink)
+  node.taState.syntaxRuns = syntaxHighlightIncremental(node.text, lang, pal,
+                                                        node.taState.syntaxLines)
+  node.taState.syntaxCacheTextBytes = bytes
+  node.taState.syntaxCacheTextPtr = 0'u64
+  node.taState.syntaxCacheTextRevision = rev
+  node.taState.syntaxCacheLang = int32(ord(lang))
+  node.taState.syntaxCachePaletteHash = palHash
+  node.taState.syntaxCacheValid = true
+
 include ./text_area_scrollbars_inc
 
 proc emitTextAreaDrawCmds*(node: var InteractiveNode; state: UiInputState;
@@ -97,6 +148,9 @@ proc emitTextAreaDrawCmds*(node: var InteractiveNode; state: UiInputState;
   let contentX = node.rect.x + gw + style.padding.left
   let contentW = max(8.0'f32, node.rect.w - gw - style.padding.left - style.padding.right)
   ensureTextAreaWrap(node, contentW, style.fontSize, style.fontWeight, measure, style.monospace)
+  ensureTextAreaSyntax(node)
+  let hasDecorRuns = node.taState.decorations.len > 0 or
+                     node.taState.syntaxRuns.len > 0
   cmds.add(DrawCmd(kind: cmdClipPush, clipRect: node.rect))
   if gw > 0.0'f32:
     emitFlatRect(Rect(x: node.rect.x, y: node.rect.y, w: gw, h: node.rect.h),
@@ -146,7 +200,7 @@ proc emitTextAreaDrawCmds*(node: var InteractiveNode; state: UiInputState;
       emitFlatRect(Rect(x: contentX + sx - node.taState.scrollX, y: ly + 2.0'f32,
                       w: max(3.0'f32, ex - sx), h: max(2.0'f32, style.lineHeight - 4.0'f32)),
                  scaleAlpha(style.selectionColor, effOpacity), 2.0'f32, cmds)
-    if vl.text.len > 0 and node.taState.decorations.len == 0:
+    if vl.text.len > 0 and not hasDecorRuns:
       ## Golden path: with no decorations the emitted sequence is identical
       ## to the pre-decoration single-color emission, field for field.
       cmds.add(DrawCmd(kind: cmdText, x: contentX - node.taState.scrollX, y: ly,

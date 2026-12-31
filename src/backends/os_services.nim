@@ -68,13 +68,13 @@ proc openFileDialog*(spec: FileDialogSpec): FileDialogResult =
         "if($d.ShowDialog() -eq 'OK'){Write-Output $d.FileName}"
     try:
       let (outStr, code) = execCmdEx(quoteShell(p) & " -NoProfile -STA -EncodedCommand " & encodePowerShellUtf16B64(script))
-      if code != 0 or outStr.strip().len == 0: return FileDialogResult(accepted: false)
+      if code != 0 or outStr.strip(chars = {' ', '\t', '\r', '\n'}).len == 0: return FileDialogResult(accepted: false)
       var paths: seq[string] = @[]
       for line in outStr.splitLines():
-        let s = line.strip()
+        let s = line.strip(chars = {' ', '\t', '\r', '\n'})
         if s.len > 0: paths.add(s)
       return FileDialogResult(accepted: paths.len > 0, paths: paths)
-    except ErrorCode: return FileDialogResult(accepted: false, error: e.msg)
+    except ErrorCode: return FileDialogResult(accepted: false, error: "dialog failed")
   elif defined(macosx):
     let osa = findExe("osascript")
     if osa.len == 0: return FileDialogResult(accepted: false, error: "osascript unavailable")
@@ -86,9 +86,9 @@ proc openFileDialog*(spec: FileDialogSpec): FileDialogResult =
       of fdOpenMultiple, fdOpenFile: "POSIX path of (choose file with prompt \"" & t & "\")"
     try:
       let (outStr, code) = execCmdEx(quoteShell(osa) & " -e " & quoteShell(script))
-      if code != 0 or outStr.strip().len == 0: return FileDialogResult(accepted: false)
-      return FileDialogResult(accepted: true, paths: @[outStr.strip()])
-    except ErrorCode: return FileDialogResult(accepted: false, error: e.msg)
+      if code != 0 or outStr.strip(chars = {' ', '\t', '\r', '\n'}).len == 0: return FileDialogResult(accepted: false)
+      return FileDialogResult(accepted: true, paths: @[outStr.strip(chars = {' ', '\t', '\r', '\n'})])
+    except ErrorCode: return FileDialogResult(accepted: false, error: "dialog failed")
   else:
     let zen = findExe("zenity")
     if zen.len > 0:

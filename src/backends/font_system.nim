@@ -110,6 +110,16 @@ proc systemFontPaths*(family: string; weight: int32; mono = false): seq[string] 
     else:
       result = @[]
 
+proc addLazyFallbacks(eng: FontEngine) =
+  ## Defer large script faces until a glyph in their Unicode block is requested.
+  eng.addLazyFallbackFace("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 400'i32, lffCjk)
+  eng.addLazyFallbackFace("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 700'i32, lffCjk)
+  eng.addLazyFallbackFace("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf", 400'i32, lffArabic)
+  eng.addLazyFallbackFace("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf", 700'i32, lffArabic)
+  eng.addLazyFallbackFace("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf", 400'i32, lffSymbols)
+  eng.addLazyFallbackFace("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf", 400'i32, lffSymbols)
+  eng.addLazyFallbackFace("noto color emoji", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", 400'i32, lffEmoji)
+
 proc registerSystemFonts*(eng: FontEngine; families: seq[string]): int =
   ## Registers the first existing file per family/weight bucket (400/500/600/700)
   ## plus a mono face. WISP_FONT env override is honored first: a readable
@@ -163,26 +173,31 @@ proc registerSystemFonts*(eng: FontEngine; families: seq[string]): int =
           inc total
           if bucket == 400'i32: mono400Path = path
           break
-  # Defer large script faces until a glyph in their Unicode block is requested.
-  # AUDIT bug #9: Bold variants registered at 700 when present; the 400 faces
-  # additionally serve every weight via font_stb's nearest-weight tiers.
-  eng.addLazyFallbackFace("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-                          400'i32, lffCjk)
-  eng.addLazyFallbackFace("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
-                          700'i32, lffCjk)
-  eng.addLazyFallbackFace("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-                          400'i32, lffArabic)
-  eng.addLazyFallbackFace("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
-                          700'i32, lffArabic)
-  eng.addLazyFallbackFace("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
-                          400'i32, lffSymbols)
-  eng.addLazyFallbackFace("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
-                          400'i32, lffSymbols)
-  eng.addLazyFallbackFace("noto color emoji", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
-                          400'i32, lffEmoji)
+  addLazyFallbacks(eng)
   if total > 0 and firstRegistered.len > 0 and primaryFamilyName(eng).len == 0:
     setPrimaryFamily(eng, firstRegistered)
   result = total
+
+proc registerSystemFontsMinimal*(eng: FontEngine): int =
+  ## Memory-lean bootstrap default: no bulk sans families (embedded Inter covers
+  ## UI text); only mono faces + lazy script/emoji fallbacks are registered.
+  if eng == nil: return 0
+  let envPath = getEnv("WISP_FONT")
+  if envPath.len > 0:
+    if registerNamedFontFile(eng, "Inter", 400'i32, envPath):
+      setPrimaryFamily(eng, "Inter")
+      addLazyFallbacks(eng)
+      return 1
+  result = 0
+  var mono400Path = ""
+  for bucket in [400'i32, 700'i32]:
+    for path in systemFontPaths("Noto Sans", bucket, mono = true):
+      if bucket == 700'i32 and path == mono400Path: continue
+      if fileExists(path) and registerNamedFontFile(eng, "Noto Sans", bucket, path, isMono = true):
+        inc result
+        if bucket == 400'i32: mono400Path = path
+        break
+  addLazyFallbacks(eng)
 
 proc registerEmbeddedInterWeights*(eng: FontEngine): int =
   ## Registers the bundled Inter Medium/SemiBold/Bold OTF weights (Plan A:

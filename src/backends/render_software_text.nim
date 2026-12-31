@@ -5,6 +5,9 @@ import std/[math, unicode]
 import contracts/geometry
 import ./[font_stb, render_software_layer, visual_math]
 
+var gTextCovLut {.threadvar.}: seq[float32]
+var gTextCovExpo {.threadvar.}: float32
+
 proc rasterText*(surf: var SoftwareSurface; clip: SoftClip; font: FontEngine;
                 tx, ty, lineHeight: float32; text: string; fontSize: float32; fontWeight: int32;
                 color: Color; italic = false; monospace = false; letterSpacing = 0.0'f32) =
@@ -19,6 +22,16 @@ proc rasterText*(surf: var SoftwareSurface; clip: SoftClip; font: FontEngine;
   let expo = (0.82'f32 + (1.08'f32 - 0.82'f32) * clamp(lum, 0.0'f32, 1.0'f32)) *
              clamp(font.textGamma, 0.1'f32, 10.0'f32)
   let atlasBpp = if font.lcdMode: 4 else: 1
+  ## Per-gamma-coefficient LUT: replaces one pow() per glyph pixel with a
+  ## table lookup (coverage is an 8-bit atlas value, so 256 entries are exact).
+  ## Thread-local cache is reused across text commands with the same gamma.
+  if gTextCovLut.len != 256 or gTextCovExpo != expo:
+    if gTextCovLut.len != 256: gTextCovLut.setLen(256)
+    for i in 0 .. 255:
+      gTextCovLut[i] = pow(float32(i) / 255.0'f32, expo)
+    gTextCovExpo = expo
+  let covLut = addr gTextCovLut
+  let hasClipShape = clip.hasRadii or clip.rounded.len > 0
   var penX = tx
   template blitGlyph(g: GlyphEntry; glyphPenX, yOff: float32) =
     if g.bmpW > 0'i32 and g.bmpH > 0'i32:
@@ -32,7 +45,8 @@ proc rasterText*(surf: var SoftwareSurface; clip: SoftClip; font: FontEngine;
         for colIdx in 0'i32 ..< g.bmpW:
           let px = gx + colIdx
           if px < cb.x0 or px >= cb.x1: continue
-          let cmBase = clipMaskAt(clip, float32(px) + 0.5'f32, float32(py) + 0.5'f32)
+          let cmBase = if hasClipShape:
+            clipMaskAt(clip, float32(px) + 0.5'f32, float32(py) + 0.5'f32) else: 1.0'f32
           if g.isColor and g.colorPixels.len >= int(g.bmpW * g.bmpH * 4):
             let cBase = (int(row) * int(g.bmpW) + int(colIdx)) * 4
             let ca = (float32(g.colorPixels[cBase + 3]) / 255.0'f32) * fa * cmBase
@@ -44,14 +58,15 @@ proc rasterText*(surf: var SoftwareSurface; clip: SoftClip; font: FontEngine;
           elif atlasBpp == 4:
             ## LCD subpixel blend: independent coverage per channel.
             let aBase = ((ay0 + int(row)) * int(AtlasSize) + (ax0 + int(colIdx))) * 4
-            let covR = float32(font.swAtlas[aBase + 0]) / 255.0'f32
-            let covG = float32(font.swAtlas[aBase + 1]) / 255.0'f32
-            let covB = float32(font.swAtlas[aBase + 2]) / 255.0'f32
-            if max(covR, max(covG, covB)) > 0.002'f32:
+            let rawR = int(font.swAtlas[aBase + 0])
+            let rawG = int(font.swAtlas[aBase + 1])
+            let rawB = int(font.swAtlas[aBase + 2])
+            if max(rawR, max(rawG, rawB)) > 0:
               let dOff = (int(py) * int(surf.width) + int(px)) * 4
               let fgC = [float32(color.r), float32(color.g), float32(color.b)]
+              let covs = [covLut[][rawR], covLut[][rawG], covLut[][rawB]]
               for ch in 0 .. 2:
-                let cov = pow([covR, covG, covB][ch], expo) * fa * cmBase
+                let cov = covs[ch] * fa * cmBase
                 if cov > 0.001'f32:
                   ## Phase 3: per-channel LCD blend in linear light.
                   let dOffC = dOff + ch
@@ -59,10 +74,10 @@ proc rasterText*(surf: var SoftwareSurface; clip: SoftClip; font: FontEngine;
                     srgbToLinear01(float32(surf.rgba[dOffC])) * (1.0'f32 - cov)
                   surf.rgba[dOffC] = uint8(clamp(int(round(linearToSrgb255(outLin))), 0, 255))
           else:
-            let rawCov = float32(font.swAtlas[(ay0 + int(row)) * int(AtlasSize) + (ax0 + int(colIdx))]) / 255.0'f32
-            if rawCov > 0.002'f32:
+            let rawIdx = int(font.swAtlas[(ay0 + int(row)) * int(AtlasSize) + (ax0 + int(colIdx))])
+            if covLut[][rawIdx] > 0.002'f32:
               ## AUDIT §1.3: luminance-aware gamma (mirrors TextFragGraySrc).
-              let cov = pow(rawCov, expo) * cmBase
+              let cov = covLut[][rawIdx] * cmBase
               surf.rgba.blendPx(surf.width, px, py, float32(color.r),
                                 float32(color.g), float32(color.b), fa * cov)
   let shaped = font.shapeRunCached(text, fontSize, fontWeight, monospace, italic)

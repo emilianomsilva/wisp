@@ -72,13 +72,18 @@ proc renderToRgbaBody(surf: var SoftwareSurface; logicalW, logicalH: int32;
   while layerStack.len > 0:
     popOneSoftwareLayer(surf, layerStack, clipStack, logicalW, logicalH)
 
-proc renderToRgba*(logicalW, logicalH: int32; clearColor: Color; cmds: openArray[DrawCmd];
-                   font: nil FontEngine = nil;
-                   assets: openArray[ImageAsset] = []): SoftwareSurface =
-  ## Renders a complete DrawCmd stream headlessly on CPU into an RGBA8 buffer.
-  var surf = SoftwareSurface(width: logicalW, height: logicalH, rgba: newSeq[uint8](int(logicalW * logicalH) * 4))
+proc renderToRgbaInto*(surf: var SoftwareSurface; logicalW, logicalH: int32;
+                        clearColor: Color; cmds: openArray[DrawCmd];
+                        font: nil FontEngine = nil;
+                        assets: openArray[ImageAsset] = []) =
+  ## Renders a complete DrawCmd stream into a reusable RGBA8 surface (resizes
+  ## only when the dimensions change; keeps steady-state CPU memory flat).
+  surf.width = logicalW
+  surf.height = logicalH
+  let want = int(logicalW) * int(logicalH) * 4
+  if surf.rgba.len != want: surf.rgba.setLen(want)
   var p = 0
-  while p < surf.rgba.len:
+  while p < want:
     surf.rgba[p] = clearColor.r; surf.rgba[p + 1] = clearColor.g
     surf.rgba[p + 2] = clearColor.b; surf.rgba[p + 3] = clearColor.a
     p += 4
@@ -95,4 +100,10 @@ proc renderToRgba*(logicalW, logicalH: int32; clearColor: Color; cmds: openArray
     renderToRgbaBody(surf, logicalW, logicalH, cmds, font, images)
   else:
     renderToRgbaBody(surf, logicalW, logicalH, cmds, font, images)
-  result = surf
+
+proc renderToRgba*(logicalW, logicalH: int32; clearColor: Color; cmds: openArray[DrawCmd];
+                   font: nil FontEngine = nil;
+                   assets: openArray[ImageAsset] = []): SoftwareSurface =
+  ## Renders a complete DrawCmd stream headlessly on CPU into an RGBA8 buffer.
+  result = SoftwareSurface()
+  renderToRgbaInto(result, logicalW, logicalH, clearColor, cmds, font, assets)

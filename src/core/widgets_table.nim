@@ -178,10 +178,38 @@ proc updateTable*(node: var InteractiveNode; state: UiInputState; events: var se
     node.tableState.hoveredRow = NoRow
     return
 
+  # Interactive column resize: press within 5px of a header boundary starts
+  # a drag; while held, the column spec width tracks pointer delta.
+  if node.tableState.resizingCol >= 0'i32:
+    if state.mouseDown:
+      let ci = int(node.tableState.resizingCol)
+      if ci >= 0 and ci < node.table.columns.len and node.tableState.resizeScale > 0.0'f32:
+        let dx = state.mouseX - node.tableState.resizeGrabX
+        let nw = max(24.0'f32, node.tableState.resizeOrigSpecW + dx / node.tableState.resizeScale)
+        node.table.columns[ci].width = nw
+    else:
+      node.tableState.resizingCol = -1'i32
+    node.tableState.hoveredRow = NoRow
+    return
+
   if state.mouseJustPressed and inBox and state.mouseY < node.rect.y + hdrH:
     node.tableState.hoveredRow = NoRow
     let barReserve = if m.hasScrollbar: m.trackRect.w + ScrollbarMarginRight + 2.0'f32 else: 0.0'f32
     computeTableColBounds(node, barReserve, tableColBoundsScratch)
+    var hitBoundary = -1
+    for ci, cr in tableColBoundsScratch:
+      if abs(state.mouseX - (cr.x0 + cr.w)) <= 5.0'f32 and ci < node.table.columns.len - 1:
+        hitBoundary = ci
+        break
+    if hitBoundary >= 0:
+      var sumSpec = 0.0'f32
+      for c in node.table.columns: sumSpec += max(1.0'f32, c.width)
+      let availW = max(1.0'f32, node.rect.w - barReserve)
+      node.tableState.resizingCol = int32(hitBoundary)
+      node.tableState.resizeGrabX = state.mouseX
+      node.tableState.resizeOrigSpecW = max(1.0'f32, node.table.columns[hitBoundary].width)
+      node.tableState.resizeScale = availW / max(1.0'f32, sumSpec)
+      return
     for ci, cr in tableColBoundsScratch:
       if state.mouseX >= cr.x0 and state.mouseX <= cr.x0 + cr.w:
         if node.table.columns[ci].sortable:

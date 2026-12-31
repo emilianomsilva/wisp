@@ -8,7 +8,7 @@ on:
 
 jobs:
   nimony-check:
-    name: Nimony check & umbrella smoke
+    name: Nimony check & active suite
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,5 +18,47 @@ jobs:
         run: nimony check --fullCheck src/wisp.nim
       - name: Check render backend layer
         run: nimony check --fullCheck src/backends/render_backend.nim
-      - name: Run headless umbrella smoke test
-        run: nimony c -r tests/test_package_umbrella.nim
+      - name: Check showcase + LLM template
+        run: |
+          nimony check --fullCheck src/app/wisp_showcase.nim
+          nimony check --fullCheck templates/llm_app.nim
+      - name: UI catalog/theme lint
+        run: nimony c -r tools/ui_lint.nim
+      - name: Windows cross-target checks
+        run: |
+          nimony check --fullCheck --os:windows src/backends/platform_win32.nim
+          nimony check --fullCheck --os:windows src/backends/platform_native.nim
+          nimony check --fullCheck --os:windows src/backends/render_backend.nim
+          nimony check --fullCheck --os:windows src/backends/win32_gl.nim
+          nimony check --fullCheck --os:windows src/backends/pty_win32.nim
+          nimony check --fullCheck --os:windows src/app/runtime_metrics.nim
+          nimony check --fullCheck --os:windows src/app/runtime_state.nim
+          nimony check --fullCheck --os:windows src/app/wisp_runtime.nim
+          nimony check --fullCheck --os:windows src/app/wisp_showcase.nim
+          nimony check --fullCheck --os:windows templates/llm_app.nim
+      - name: Active test suite
+        run: |
+          nimony c -r tests/test_package_umbrella.nim
+          nimony c -r tests/test_ui_kit_golden.nim
+          nimony c -r tests/test_ui_kit_interactions.nim
+          nimony c -r tests/test_theme_gallery.nim
+          nimony c -r tests/test_tui_render.nim
+          nimony c -r tests/test_render_fallback.nim
+          nimony c -r tests/test_app_icon.nim
+          nimony c -r tests/test_desktop_integration.nim
+          nimony c -r tests/test_runtime_metrics.nim
+          nimony c -r tests/test_boot_memory.nim
+          nimony c -r tests/test_runtime_state.nim
+          nimony c -r tests/test_app_state_persistence.nim
+          nimony c -r tests/test_runtime_universal.nim
+          nimony c -r tests/test_text_change_payload.nim
+          nimony c -r tests/test_editor_preview.nim
+          nimony c -r tests/test_editor_typst.nim
+          nimony c -r tests/test_syntax_highlight.nim
+          nimony c -r tests/test_software_raster_fastpath.nim
+          nimony c -r tests/test_benchmark_copy.nim
+          nimony c -r tests/test_media_loaders.nim
+      - name: TUI PTY smoke
+        run: |
+          nimony c src/app/tui_playground_main.nim -o:build/tui_playground
+          python3 tools/tui_pty_smoke.py build/tui_playground

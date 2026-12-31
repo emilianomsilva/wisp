@@ -127,6 +127,13 @@ func boxShadowCoverage2*(lx, ly, offX, offY, hw, hh: float32; radii: CornerRadii
   ## interior cutout, and true inset (inside * (1 - outset)).
   let sigma = max(0.5'f32, blurRadius * 0.5'f32)
   let bx = lx + offX; let by = ly + offY
+  ## Early-out for the dominant interior/outside pixels: an outset shadow is
+  ## zero inside the box and an inset shadow is zero outside it. Avoids the
+  ## 8-sample erf/exp integral for most of the shadow bounding rectangle.
+  let dBox0 = sdBox4(bx, by, hw, hh, radii)
+  let inside0 = 1.0'f32 - clamp(dBox0 + 0.5'f32, 0.0'f32, 1.0'f32)
+  if not inset and inside0 >= 1.0'f32: return 0.0'f32
+  if inset and inside0 <= 0.0'f32: return 0.0'f32
   let low = max(-hh - offY, ly - 3.0'f32 * sigma)
   let high = min(hh - offY, ly + 3.0'f32 * sigma)
   var acc = 0.0'f32
@@ -148,9 +155,7 @@ func boxShadowCoverage2*(lx, ly, offX, offY, hw, hh: float32; radii: CornerRadii
       let weight = exp(dy * dy * invTwoSig2) * normFactor
       acc += (bx1 - bx0) * weight
   acc = clamp(acc, 0.0'f32, 1.0'f32)
-  let dBox = sdBox4(bx, by, hw, hh, radii)
-  let inside = 1.0'f32 - clamp((dBox + 0.5'f32) / 1.0'f32, 0.0'f32, 1.0'f32)
-  result = if inset: inside * (1.0'f32 - acc) else: acc * (1.0'f32 - inside)
+  result = if inset: inside0 * (1.0'f32 - acc) else: acc * (1.0'f32 - inside0)
   result = clamp(result, 0.0'f32, 1.0'f32)
 
 func cross2d(ax, ay, bx, by, cx, cy: float32): float32 {.inline.} =

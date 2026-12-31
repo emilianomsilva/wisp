@@ -21,11 +21,12 @@ proc resolvedIconSpec*(w: Widget; textColor: Color): IconSpec =
 
 proc icon*(id: string; spec: IconSpec; size = 0.0'f32; semanticLabel = "";
            theme = defaultDarkTheme()): Widget =
-  ## Standalone icon leaf (wkIcon). size 0 = 24 logical px default.
-  let sty = baseVisualStyle(theme, Color(), Color(), theme.textMain, 400'i32,
+  ## Standalone icon leaf (wkIcon). size 0 = iconSizeMd token default.
+  let sz = if size > 0.0'f32: size else: theme.iconSizeMd
+  let sty = baseVisualStyle(theme, Color(), Color(), theme.textMain, theme.fontWeightRegular,
                             0.0'f32, 0.0'f32, 0.0'f32)
   Widget(id: id, kind: wkIcon, fixedW: -1.0'f32, fixedH: -1.0'f32,
-         iconSpec: spec, iconSize: size,
+         iconSpec: spec, iconSize: sz,
          semLabel: semanticLabel, styleNormal: sty, hasExplicitStyle: true,
          cursor: ckDefault, visible: true)
 
@@ -37,32 +38,31 @@ proc fallbackIcon*(id: string; kind: IconKind; size = 0.0'f32;
 proc iconButton*(id: string; spec: IconSpec; semanticLabel: string;
                  tooltip = ""; onPress: nil proc () {.closure.} = nil;
                  onEvent: nil proc (ev: UiEvent) {.closure.} = nil;
-                 disabled = false; iconSize = 24.0'f32;
+                 disabled = false; iconSize = 0.0'f32;
                  theme = defaultDarkTheme()): Widget =
-  ## Icon-only button (wkButton + iconOnly): intrinsic size max(48, iconSize).
+  ## Icon-only button (wkButton + iconOnly): intrinsic size max(iconButtonSize, iconSize).
   ## Vector specs also fill iconPaths (recolored) so the ADR-014 button
-  ## icon-box rule draws them centered inside the 48px button.
+  ## icon-box rule draws them centered inside the button.
   requireWidgetId(id, "iconButton")
   if semanticLabel.len == 0: discard
     "iconButton requires semanticLabel (icon-only buttons need an accessible name)"
+  let effIcon = if iconSize > 0.0'f32: iconSize else: theme.iconSizeMd
   let pad0 = padAll(0.0'f32)
-  let sn = baseVisualStyle(theme, Color(), Color(), theme.textMain, 500'i32,
+  let med = theme.fontWeightMedium
+  let sn = baseVisualStyle(theme, Color(), Color(), theme.textMain, med,
                            0.0'f32, 0.0'f32, theme.radiusMd, pad0)
-  let hovBg = stateLayer(theme.bgApp, theme.textMain, 0.08'f32)
-  let actBg = stateLayer(theme.bgApp, theme.textMain, 0.16'f32)
+  let hovBg = stateLayer(theme.bgApp, theme.textMain, theme.stateHoverAlpha)
+  let actBg = stateLayer(theme.bgApp, theme.textMain, theme.stateActiveAlpha)
   let sh = baseVisualStyle(theme, hovBg, Color(), theme.textMain,
-                           500'i32, 0.0'f32, 0.0'f32, theme.radiusMd, pad0)
-  let sa = baseVisualStyle(theme, actBg, theme.accent, theme.textMain,
-                           500'i32, 0.0'f32, 1.0'f32, theme.radiusMd, pad0)
+                           med, 0.0'f32, 0.0'f32, theme.radiusMd, pad0)
+  var sa = baseVisualStyle(theme, actBg, theme.accent, theme.textMain,
+                           med, 0.0'f32, theme.borderWidth, theme.radiusMd, pad0)
+  applyPressFeedback(sa)
   var sf = sh
-  sf.borderWidth = 2.0'f32
-  sf.borderColor = theme.accent
   ## ADR-015 exterior focus outline (non-layout-shifting :focus-visible ring).
-  sf.outlineColor = theme.focusRing
-  sf.outlineWidth = 2.0'f32
-  sf.outlineOffset = 2.0'f32
+  applyFocusRing(sf, theme)
   result = Widget(id: id, kind: wkButton, fixedW: -1.0'f32, fixedH: -1.0'f32,
-    iconSpec: spec, iconSize: iconSize, iconOnly: true,
+    iconSpec: spec, iconSize: effIcon, iconOnly: true,
     styleNormal: sn, styleHover: sh, styleActive: sa, styleFocus: sf,
     hasExplicitStyle: true, cursor: ckPointer, disabled: disabled,
     semLabel: semanticLabel, semHint: tooltip,
@@ -73,7 +73,7 @@ proc iconButton*(id: string; spec: IconSpec; semanticLabel: string;
 proc fallbackIconButton*(id: string; kind: IconKind; semanticLabel: string;
                          tooltip = ""; onPress: nil proc () {.closure.} = nil;
                          onEvent: nil proc (ev: UiEvent) {.closure.} = nil;
-                         disabled = false; iconSize = 24.0'f32;
+                         disabled = false; iconSize = 0.0'f32;
                          theme = defaultDarkTheme()): Widget =
   ## Icon-only button with the embedded-vector fallback for `kind`.
   iconButton(id, fallbackIconSpec(kind), semanticLabel, tooltip = tooltip,

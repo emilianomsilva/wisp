@@ -6,7 +6,7 @@ import std/[syncio, monotimes]
 import contracts/[events]
 import core/[split_dock]
 import backends/[platform_native, render_gl]
-import ./[bootstrap, desk_state]
+import ./[bootstrap, desk_state, runtime_metrics, runtime_state]
 
 const
   DeskIr = slurp("../../build/quant_desk_p12.ssir.json")
@@ -57,14 +57,20 @@ proc syncSecondaryWindowLifecycle(app: var DeskApp; plat: NativePlatform;
 
 proc runQuantDesk() {.raises.} =
   let boot = initAppBootstrap()
+  discard trimRuntimeMemory()
   let font = boot.font
   let measure = boot.measure
   var app = initDeskApp(DeskIr)
   registerAppIcons(app.screen)
+  let st = initAppState("wisp-desk")
+  let win = stateWindowSize(st, int32(app.screen.refW1), int32(app.screen.refH1),
+                            900'i32, 440'i32)
+  restoreDeskState(app, st)
+  app.layoutDesk(float32(win.w), float32(win.h))
 
   let plat = initNativePlatform(
     title = app.screen.title,
-    width = int32(app.screen.refW1), height = int32(app.screen.refH1),
+    width = win.w, height = win.h,
     minW = 900'i32, minH = 440'i32, hidden = false
   )
   defer: plat.destroy()
@@ -72,6 +78,7 @@ proc runQuantDesk() {.raises.} =
   let renderer = initGlRenderer(cast[proc (name: cstring): pointer {.cdecl.}](nativeGlGetProcAddress), font)
   renderer.registerImages(app.screen.images)
   defer: renderer.destroy()
+  discard trimRuntimeMemory()
 
   let clipboard = makeClipboardOps(plat)
   var keyEv = TextInputEvent()
@@ -82,14 +89,17 @@ proc runQuantDesk() {.raises.} =
   var needsRedraw = true
   var detNeedsRedraw = false
   var detachedWin: nil DetachedX11Window = nil
+  var lastSaveNs = getMonoTime().ticks
   defer:
     let dwClose = detachedWin
     if dwClose != nil: closeDetachedWindow(dwClose)
 
   while true:
+    maybeAutosaveState(st, lastSaveNs)
     let sizes = plat.getSizes()
     if sizes.logicalW != prevW or sizes.logicalH != prevH:
       prevW = sizes.logicalW; prevH = sizes.logicalH
+      discard stateTrackWindow(st, sizes.logicalW, sizes.logicalH)
       app.layoutDesk(float32(sizes.logicalW), float32(sizes.logicalH))
       needsRedraw = true
 
@@ -137,8 +147,13 @@ proc runQuantDesk() {.raises.} =
     plat.syncCursor(app.input.hoveredId, app.screen.nodes)
     plat.syncIme(app.input.focusedId, app.screen.nodes)
     if hadInput or stepped:
+      persistDeskState(app, st)
       needsRedraw = true
       if detachedWin != nil and stepped: detNeedsRedraw = true
+  let fin = plat.getSizes()
+  discard stateTrackWindow(st, fin.logicalW, fin.logicalH)
+  persistDeskState(app, st)
+  saveState(st)
 
 when isMainModule:
   try:

@@ -14,6 +14,7 @@
   <img src="https://img.shields.io/badge/render-OpenGL%20%7C%20Vulkan%20%7C%20CPU-6366F1?style=flat-square" alt="Render: OpenGL | Vulkan | CPU">
   <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-0B1220?style=flat-square" alt="Platform: Linux | Windows | macOS">
   <img src="https://img.shields.io/badge/license-MIT-7DD3FC?style=flat-square" alt="License: MIT">
+  <img src="https://img.shields.io/badge/version-0.2.0-3B82F6?style=flat-square" alt="Version 0.2.0">
 </p>
 
 **wisp** is a zero-SDL2, memory-safe GUI library written from scratch for **Nimony 6.0.0+**. It provides declarative widgets, deterministic constraint layout, UTF-8 text editing, hardware-accelerated 2D/3D viewports, overlays, and an embedded PTY terminal over native Wayland, X11, Win32, and Cocoa backends — with a portable JSON widget schema for external tooling.
@@ -38,7 +39,7 @@
 |---|
 | ![Embedded PTY Terminal](assets/showcase_terminal.png) |
 
-Run it locally (set `WISP_START_TAB=0..5` to open directly on a tab):
+Run it locally (set `WISP_START_TAB=0..11` to open directly on a tab; tab 7 is the 17-pack theme gallery and tab 11 is the rich Markdown/Typst editor):
 
 ```bash
 nimony c -r src/app/wisp_showcase.nim
@@ -46,27 +47,43 @@ nimony c -r src/app/wisp_showcase.nim
 
 ## Benchmarks (`wisp_showcase`)
 
-Measured on Linux x86\_64 with **Nimony 6.0.0** (`--mm:yrc`), Wayland + OpenGL 3.3, `1120×740` window, single-tab mount:
+Measured on Linux x86\_64 with **Nimony 6.0.0** (`--mm:yrc --boundchecks:on`), `1120×740` window, single-tab mount, 17 theme packs embedded:
 
-| Backend & Flags | Compile | Binary Size | 1st Frame | VmRSS | RssAnon |
-|---|---:|---:|---:|---:|---:|
-| GCC · Debug (`--boundchecks:on`) | 0.32s\* | 3.09 MB | 315 ms | 241.7 MB | 151.0 MB |
-| GCC · `-d:release` | 35.47s | 3.67 MB | 325 ms | 242.3 MB | 150.8 MB |
-| GCC · `-d:release` (stripped) | 35.47s | 3.43 MB | 325 ms | 242.3 MB | 150.8 MB |
-| GCC · `-d:danger` | 36.16s | 3.66 MB | **254 ms** | 242.2 MB | 150.8 MB |
-| GCC · `-d:danger` (stripped) | 36.16s | 3.42 MB | **254 ms** | 242.2 MB | 150.8 MB |
-| GCC · `-d:release -d:wispNoVulkan` | 34.79s | 3.44 MB | **254 ms** | 242.2 MB | 150.8 MB |
-| GCC · `-d:danger -d:wispNoVulkan -d:wispNo3D` (stripped) | 33.44s | 3.20 MB | 396 ms | **241.4 MB** | **150.4 MB** |
-| **Clang** · `-d:release` | 34.00s | 3.27 MB | 396 ms | 242.1 MB | 151.1 MB |
-| **Clang** · `-d:release` (stripped) | 34.00s | 3.04 MB | 396 ms | 242.1 MB | 151.1 MB |
-| **Clang** · `-d:danger` | **32.78s** | 3.24 MB | 335 ms | 242.0 MB | 151.1 MB |
-| **Clang** · `-d:danger` (stripped) | **32.78s** | **3.01 MB** | 335 ms | 242.0 MB | 151.1 MB |
+| Configuration | Startup total (boot/platform/renderer/first frame) | Live 2s bench | Binary | RAM current | Peak RSS | VRAM est |
+|---|---:|---:|---:|---:|---:|---:|
+| Wayland + OpenGL 3.3 (Intel Mesa) | 143 ms (15 / 46 / 21 / 53 ms) | 120 frames · 196 fps | 4.2 MB | **46 MB** | 65 MB | 19 MB |
+| X11/XWayland + GLX 3.3 | 163 ms (16 / 59 / 27 / 50 ms) | 120 frames · 60 fps | 4.2 MB | **47 MB** | 67 MB | 4.4 MB |
+| X11 software (`WISP_BACKEND=software`) | 163 ms (15 / 6 / 0 / 138 ms) | 10 frames · 4 fps | 4.2 MB | **26 MB** | 26 MB | 3.3 MB |
 
-\* Incremental cached C compile; release/danger times reflect full optimization across all modules.
-- **Note on `-d:wispNo3D` alone**: `wisp_showcase` requires 3D unless combined with `-d:wispNoVulkan`.
-- **LLVM (`nimony l -d:release`)**: exceeded timeout (>3m) on the full showcase under Nimony 6.0.0.
-- **Native (`nimony n -d:release`)**: hits an `arkham` register-allocator `AssertionDefect` on `vulkan_swapchain` under Nimony 6.0.0.
-- **RSS breakdown**: ~91 MB is shared OS/OpenGL/Wayland driver libraries (`RssFile`), and ~151 MB is process heap/working memory (`RssAnon`). Idle CPU stays around ~2%.
+Idle default app: **~41-47 MB VmRSS**, **~65-67 MB VmHWM** (peak during init; driver-dependent), Nimony yrc
+heap live/occupied ~4-8 MB; the rest is Mesa/X11/Wayland driver working memory, **0-1 CPU
+ticks/s at idle** (event-driven poll; no per-frame theme JSON parse, no idle rebuild/stepFrame).
+Early `trimRuntimeMemory()` after bootstrap trims ~10 MB of transient allocator pages before
+window/GPU init; `smaps_rollup` at startup stays around 40 MB Rss.
+
+Memory optimizations enabled by default:
+- minimal font bootstrap (embedded Inter + lazy script/emoji fallbacks instead of loading all system sans faces);
+- cached theme resolution (themes parsed on change only, not every frame);
+- `trimRuntimeMemory()` (`src/app/runtime_metrics.nim`): yrc `GC_fullCollect()` +
+  `releaseFreePages()` + Linux `madvise(MADV_DONTNEED)` on unreferenced clean read-only
+  shared-library pages (drops idle Mesa/LLVM/NVIDIA library pages; hot pages refault on demand);
+- Wayland EGL vendor filtering (`preferPrimaryEglVendor`): when the DRM boot GPU is non-NVIDIA,
+  GLVND is restricted to Mesa vendor JSONs so unused NVIDIA libraries/compilers are never loaded
+  (`WISP_EGL_VENDORS=all` opts out; `__NV_PRIME_RENDER_OFFLOAD`/`DRI_PRIME` skip filtering);
+- software renderer reuses its RGBA surface (`renderToRgbaInto`), keeping steady-state RAM flat.
+
+Headless benchmark (`WISP_SHOWCASE_BENCH=1 nimony c -r src/app/wisp_showcase.nim`):
+bootstrap startup ~13 ms (early trim included); binary 4.2 MB (4,174,024 B); RAM current/peak
+**18 MB / 18 MB**; stage breakdown boot=5.5 MB → +17 theme packs=5.7 MB → +first layout/draw=15.0 MB
+→ after stress loops=18.5 MB (yrc heap total 14.8 MB, occupied 8.2 MB; reclaim releases ~2.9 MB);
+software-frame VRAM 1 MB; nodes=92 drawCmds=260; **reconcile+layout 1.7 ms/frame** (was 5.1 ms;
+retained-state-aware fast path + shallow Widget layout snapshots avoid O(n²) recursive copies);
+draw emit 1.0 ms/frame; TUI cell render 134 µs/frame (80×30 cells; ANSI truecolor 14,020 B /
+256c 10,327 B / 16c 6,863 B; idle diff 0 B); **software raster 37 ms/frame** (was ~89 ms;
+aligned-fill/rounded-core fast paths, glyph gamma LUT and shadow interior early-outs);
+2D+3D scene build 2 µs/frame; 17 theme packs parse 7.0 ms. Any `runWispApp` app also supports
+`WISP_AUTOBENCH=1` for the same live startup/RAM/VRAM/frame summary. The live Benchmarks tab has a
+**Copy benchmark text** button (report + live runtime stats) wired to the platform clipboard.
 
 ## Highlights
 
@@ -75,6 +92,15 @@ Measured on Linux x86\_64 with **Nimony 6.0.0** (`--mm:yrc`), Wayland + OpenGL 3
 - **Strict safety** — `--mm:yrc`, `--boundchecks:on`, explicit nilability, and `{.raises.}` with `ErrorCode`.
 - **Portable JSON schema** — serialize and hydrate widget trees with external tools via `spec/*.json`.
 - **Zero runtime browser** — pure native binaries with no WebView overhead.
+- **Strict JSON themes** — 17 embedded FOSS-style packs with live preview cards/quick apply, live token tweaks, `WISP_THEME`/`WISP_THEME_FILE` reload.
+- **Terminal TUI** — cell renderer with box-drawing junctions, Unicode width, truecolor/256/16/mono (`NO_COLOR`) output, Ratatui-style style helpers (bold/dim/italic/underline/blink/reverse/hidden/strikethrough), stateful diff frames, full key decoding and SGR mouse; rich-text underline is carried by `cmdText.underline` + `isTextDecoration` rects.
+- **Default app icon + Ubuntu dock integration** — embedded wisp icon applied on X11 (`_NET_WM_ICON` 16+32 + `WM_CLASS`/`_GTK_APPLICATION_ID`), Win32 (`WM_SETICON` multi-size ICO), Cocoa (`setApplicationIconImage:`), and Wayland (`app_id`); Linux auto-installs `$XDG_DATA_HOME/applications/wisp.desktop` + hicolor PNG/SVG (`desktop_integration.nim`, `WISP_NO_DESKTOP_INTEGRATION=1` opt-out, `WISP_APP_ID` override).
+- **State persistence by default in every app** — `runtime_state.nim` (`initAppState`/`stateSet*`/`saveState`/`stateWindowSize`/`stateTrackWindow`/`maybeAutosaveState`, `WISP_STATE_DIR` override). `runWispApp` auto-restores/saves window size and autosaves `rt.state`; showcase + editor persist theme, tab/mode, tweaks, TUI page, draft/path; every bundled app persists window size + its UI state (demo tabs/locale/search/selection, pipeline chips/accordions/search, hybrid theme/forms/items/filter, desk symbol/risk/detach/inspector/ticks, studio camera/preset/toggles, vault search/imports/selection, audit tabs/toggles/theme, kit/TUI playground tab+theme). Verified by `tests/test_app_state_persistence.nim`.
+- **Native Markdown/Typst editor tab** — tab 11 of `wisp_showcase` (`showcase_editor_panel.nim` + `editor_typst.nim`): editable text area with **live incremental syntax highlighting** (FOSS TextMate/highlight.js-inspired lexers in `core/syntax_highlight.nim`, per-line state cache, palette from `syntax*` theme tokens in all 17 packs), **live Markdown/Typst preview** (document hosts wired into showcase + `runWispApp` for every app), literal find/replace-all, Typst tasks/lists/headings/quotes/code/links, IDE theme cycle (One Dark, Dracula, Nord, Catppuccin, Tokyo Night, Solarized, Gruvbox...), file open/save and persistent session; no separate tool required.
+- **Fast LLM UI authoring without runtime cost** — `docs/LLM_UI_GUIDE.md`, compilable `templates/llm_app.nim`, enriched `assets/ui_catalog.json`, and `tools/ui_lint.nim` cross-checking signatures/tokens; all dev-time only, zero RSS/binary impact on shipped apps. Active verification matrix in `docs/TESTING.md`; next-stage roadmap in `docs/ROADMAP.md`.
+- **Windows cross-target checks** — Win32 platform/popup/GL, ConPTY, runtime, showcase and template pass `nimony check --fullCheck --os:windows`; process RAM metrics use `GetProcessMemoryInfo` on Windows (CI runs the cross-check).
+- **Polished default window chrome** — `windowControl` tokens reduced to 26×22 / icon 11 / flat 0px border; reusable `uiWindowControls` / `uiWindowControlButton` kit widgets give every app the compact caption cluster used by the showcase.
+- **Universal showcase-grade runtime defaults** — every app using `runWispApp` gets automatic window/state persistence, cached `runtimeTheme` + `WISP_THEME`/`WISP_THEME_FILE` live reload, Markdown/document preview hosts, embedded PTY terminal hosts, native OS popups for select/popover/tooltip, ready-to-use `rtWindowControls` caption cluster, hover-only damage repaint, idle CPU skip + heap reclaim, startup memory trim, desktop icon/dock integration, compact 26×22 window-control tokens, syntax highlighting and lazy 3D/FBO + state-aware layout fast paths. Legacy/custom loops can opt into the same pieces via `runtime_state`, `runtimeTheme`, `uiWindowControls`/`rtWindowControls`, `collectDocumentHosts`/`stepDocumentWidgets` and `syncWidgetNativePopups`.
 
 ## Quick Start
 
@@ -82,6 +108,10 @@ Measured on Linux x86\_64 with **Nimony 6.0.0** (`--mm:yrc`), Wayland + OpenGL 3
 nimony check --fullCheck src/wisp.nim
 nimony check --fullCheck src/backends/render_backend.nim
 nimony c -r tests/test_package_umbrella.nim
+nimony c -r tools/ui_lint.nim
+nimony check --fullCheck templates/llm_app.nim   # fastest starting point for a new app
+nimony c src/app/tui_playground_main.nim -o:build/tui_playground
+python3 tools/tui_pty_smoke.py build/tui_playground
 ```
 
 ```nim
@@ -109,7 +139,7 @@ let ui = row(id = "toolbar", gap = 8.0'f32, children = @[
 
 ## Docs
 
-[Architecture](docs/ARCHITECTURE.md) · [Widgets](docs/WIDGETS.md) · [JSON Schema](docs/JSON_SCHEMA.md) · [Backends](docs/BACKENDS.md) · [Testing](docs/TESTING.md)
+[Architecture](docs/ARCHITECTURE.md) · [LLM UI Guide](docs/LLM_UI_GUIDE.md) · [Widgets](docs/WIDGETS.md) · [UI Catalog](docs/UI_CATALOG.md) · [JSON Schema](docs/JSON_SCHEMA.md) · [Backends](docs/BACKENDS.md) · [Testing](docs/TESTING.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 ## License
 

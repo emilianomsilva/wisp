@@ -201,6 +201,7 @@ type
     circular*: bool           ## wkProgress circular arc mode
     snapKind*: int32          ## wkSnapshot: 0 loading, 1 data, 2 error
     skipFocus*: bool          ## focus traversal opt-out
+    dragRegion*: bool         ## CSD titlebar drag area (window move on every platform)
     focusGroup*: string       ## wkFocusScope group id
     animDuration*: float32    ## implicit animation duration seconds (0 = instant)
     iconSpec*: IconSpec       ## wkIcon/wkButton icon payload (ADR-013)
@@ -215,6 +216,7 @@ type
     hasOverlayOpen*: bool     ## explicit overlayOpen prop present
     triggerId*: string        ## wkDialog/wkBottomSheet/wkPopupMenu/wkTooltip trigger widget id
     children*: seq[Widget]
+
 
   RetainedWidgetState* = object
     ownerScope*: string       ## Empty for standalone root; viewportId when mounted inside a viewport
@@ -309,3 +311,77 @@ type
 
 func hasExplicitWidth*(w: Widget): bool {.inline.} = w.fixedW >= 0.0'f32
 func hasExplicitHeight*(w: Widget): bool {.inline.} = w.fixedH >= 0.0'f32
+
+## Shallow-children copy switch used by layout node snapshots: a LaidOutNode
+## stores a widget header (without children; its own children field holds the
+## laid-out tree) so layout avoids O(n^2) recursive Widget copies.
+var shallowWidgetCopy {.threadvar.}: bool
+proc beginShallowWidgetCopy*() {.inline.} = shallowWidgetCopy = true
+proc endShallowWidgetCopy*() {.inline.} = shallowWidgetCopy = false
+
+proc `=copy`*(dest: var Widget; src: Widget) =
+  if addr(dest) == addr(src): return
+  dest.id = src.id; dest.kind = src.kind
+  dest.flex = src.flex; dest.padding = src.padding
+  dest.gap = src.gap; dest.mainAlign = src.mainAlign
+  dest.crossAlign = src.crossAlign; dest.alignX = src.alignX
+  dest.alignY = src.alignY; dest.fixedW = src.fixedW
+  dest.fixedH = src.fixedH; dest.styleNormal = src.styleNormal
+  dest.styleHover = src.styleHover; dest.styleActive = src.styleActive
+  dest.styleFocus = src.styleFocus; dest.hasExplicitStyle = src.hasExplicitStyle
+  dest.cursor = src.cursor; dest.text = src.text
+  dest.i18nKey = src.i18nKey; dest.i18nArgs = src.i18nArgs
+  dest.placeholder = src.placeholder; dest.placeholderI18nKey = src.placeholderI18nKey
+  dest.placeholderColor = src.placeholderColor; dest.overflowPolicy = src.overflowPolicy
+  dest.minFontSize = src.minFontSize; dest.disabled = src.disabled
+  dest.visible = src.visible; dest.variant = src.variant
+  dest.checked = src.checked; dest.accentColor = src.accentColor
+  dest.listItemCount = src.listItemCount; dest.listRowHeight = src.listRowHeight
+  dest.bakedScreenId = src.bakedScreenId; dest.scene2d = src.scene2d
+  dest.scene3d = src.scene3d; dest.tableSpec = src.tableSpec
+  dest.spans = src.spans; dest.textAreaSpec = src.textAreaSpec
+  dest.docBlocks = src.docBlocks; dest.docStyles = src.docStyles
+  dest.docBlocksVersion = src.docBlocksVersion; dest.docStyleKey = src.docStyleKey
+  dest.termSpec = src.termSpec; dest.radioGroup = src.radioGroup
+  dest.sliderMin = src.sliderMin; dest.sliderMax = src.sliderMax
+  dest.sliderStep = src.sliderStep; dest.sliderValue = src.sliderValue
+  dest.isRange = src.isRange; dest.options = src.options
+  dest.selectedIndex = src.selectedIndex; dest.onEvent = src.onEvent
+  dest.onPress = src.onPress; dest.wrapText = src.wrapText
+  dest.clipChildren = src.clipChildren; dest.minW = src.minW
+  dest.minH = src.minH; dest.maxW = src.maxW
+  dest.maxH = src.maxH; dest.aspect = src.aspect
+  dest.fit = src.fit; dest.fracW = src.fracW
+  dest.fracH = src.fracH; dest.offstage = src.offstage
+  dest.posL = src.posL; dest.posR = src.posR
+  dest.posT = src.posT; dest.posB = src.posB
+  dest.scrollPhys = src.scrollPhys; dest.axis = src.axis
+  dest.crossCount = src.crossCount; dest.crossSpacing = src.crossSpacing
+  dest.childAspect = src.childAspect; dest.semLabel = src.semLabel
+  dest.semHint = src.semHint; dest.semValue = src.semValue
+  dest.semRole = src.semRole; dest.semExcluded = src.semExcluded
+  dest.imgId = src.imgId; dest.initialRoute = src.initialRoute
+  dest.pages = src.pages; dest.pageIndex = src.pageIndex
+  dest.animBuilder = src.animBuilder; dest.ctrlValue = src.ctrlValue
+  dest.ctrlElapsed = src.ctrlElapsed; dest.ctrlPlaying = src.ctrlPlaying
+  dest.ctrlCurve = src.ctrlCurve; dest.hasTabSel = src.hasTabSel
+  dest.tabSel = src.tabSel; dest.tabStyle = src.tabStyle
+  dest.expandedInit = src.expandedInit; dest.hasExpandedInit = src.hasExpandedInit
+  dest.progValue = src.progValue; dest.progIndeterminate = src.progIndeterminate
+  dest.rangeLo = src.rangeLo; dest.rangeHi = src.rangeHi
+  dest.circular = src.circular; dest.snapKind = src.snapKind
+  dest.skipFocus = src.skipFocus; dest.dragRegion = src.dragRegion
+  dest.focusGroup = src.focusGroup; dest.animDuration = src.animDuration
+  dest.iconSpec = src.iconSpec; dest.iconSize = src.iconSize
+  dest.iconOnly = src.iconOnly; dest.iconPaths = src.iconPaths
+  dest.onGesture = src.onGesture; dest.onTap = src.onTap
+  dest.onMountHook = src.onMountHook; dest.onUnmountHook = src.onUnmountHook
+  dest.overlayOpen = src.overlayOpen; dest.hasOverlayOpen = src.hasOverlayOpen
+  dest.triggerId = src.triggerId
+  if shallowWidgetCopy: dest.children = @[]
+  else: dest.children = src.children
+
+proc `=dup`*(src: Widget): Widget {.nodestroy.} =
+  result = Widget()
+  `=copy`(result, src)
+

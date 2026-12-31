@@ -258,55 +258,55 @@ when defined(windows):
     WglCreateContextAttribsArbProc* = proc (hdc: HDC; share: HGLRC; attrs: ptr cint): HGLRC {.stdcall.}
     WglSwapIntervalExtProc* = proc (interval: cint): cint {.stdcall.}
 
-  proc winGetModuleHandleW*(name: ptr uint16): HINSTANCE {.importc: "GetModuleHandleW", stdcall, dynlib: Kernel32Lib.}
+  proc winGetModuleHandleW*(name: nil ptr uint16): HINSTANCE {.importc: "GetModuleHandleW", stdcall, dynlib: Kernel32Lib.}
   proc winGlobalAlloc*(flags: uint32; bytes: csize_t): HGLOBAL {.importc: "GlobalAlloc", stdcall, dynlib: Kernel32Lib.}
-  proc winGlobalLock*(h: HGLOBAL): pointer {.importc: "GlobalLock", stdcall, dynlib: Kernel32Lib.}
-  proc winGlobalUnlock*(h: HGLOBAL): cint {.importc: "GlobalUnlock", stdcall, dynlib: Kernel32Lib.}
-  proc winGlobalSize*(h: HGLOBAL): csize_t {.importc: "GlobalSize", stdcall, dynlib: Kernel32Lib.}
-  proc winGlobalFree*(h: HGLOBAL): HGLOBAL {.importc: "GlobalFree", stdcall, dynlib: Kernel32Lib.}
-  proc winRegisterClassExW*(wc: ptr WNDCLASSEXW): ATOM {.importc: "RegisterClassExW", stdcall, dynlib: User32Lib.}
-  proc winCreateWindowExW*(exStyle: uint32; cls, title: ptr uint16; style: uint32; x, y, w, h: cint;
-                           parent: HWND; menu: HMENU; inst: HINSTANCE; param: pointer): HWND {.importc: "CreateWindowExW", stdcall, dynlib: User32Lib.}
-  proc winClientToScreen*(h: HWND; pt: ptr WINPOINT): cint {.importc: "ClientToScreen", stdcall, dynlib: User32Lib.}
-  proc winDestroyWindow*(h: HWND): cint {.importc: "DestroyWindow", stdcall, dynlib: User32Lib.}
-  proc winSetWindowPos*(h, after: HWND; x, y, cx, cy: cint; flags: uint32): cint {.importc: "SetWindowPos", stdcall, dynlib: User32Lib.}
-  proc winSendMessageW*(h: HWND; m: uint32; wp: uint64; lp: int64): int64 {.importc: "SendMessageW", stdcall, dynlib: User32Lib.}
-  proc winSetCapture*(h: HWND): HWND {.importc: "SetCapture", stdcall, dynlib: User32Lib.}
+  proc winGlobalLock*(h: nil HGLOBAL): pointer {.importc: "GlobalLock", stdcall, dynlib: Kernel32Lib.}
+  proc winGlobalUnlock*(h: nil HGLOBAL): cint {.importc: "GlobalUnlock", stdcall, dynlib: Kernel32Lib.}
+  proc winGlobalSize*(h: nil HGLOBAL): csize_t {.importc: "GlobalSize", stdcall, dynlib: Kernel32Lib.}
+  proc winGlobalFree*(h: nil HGLOBAL): HGLOBAL {.importc: "GlobalFree", stdcall, dynlib: Kernel32Lib.}
+  proc winRegisterClassExW*(wc: nil ptr WNDCLASSEXW): ATOM {.importc: "RegisterClassExW", stdcall, dynlib: User32Lib.}
+  proc winCreateWindowExW*(exStyle: uint32; cls, title: nil ptr uint16; style: uint32; x, y, w, h: cint;
+                           parent: nil HWND; menu: nil HMENU; inst: nil HINSTANCE; param: nil pointer): HWND {.importc: "CreateWindowExW", stdcall, dynlib: User32Lib.}
+  proc winClientToScreen*(h: nil HWND; pt: nil ptr WINPOINT): cint {.importc: "ClientToScreen", stdcall, dynlib: User32Lib.}
+  proc winDestroyWindow*(h: nil HWND): cint {.importc: "DestroyWindow", stdcall, dynlib: User32Lib.}
+  proc winSetWindowPos*(h, after: nil HWND; x, y, cx, cy: cint; flags: uint32): cint {.importc: "SetWindowPos", stdcall, dynlib: User32Lib.}
+  proc winSendMessageW*(h: nil HWND; m: uint32; wp: uint64; lp: int64): int64 {.importc: "SendMessageW", stdcall, dynlib: User32Lib.}
+  proc winSetCapture*(h: nil HWND): HWND {.importc: "SetCapture", stdcall, dynlib: User32Lib.}
   proc winReleaseCapture*(): cint {.importc: "ReleaseCapture", stdcall, dynlib: User32Lib.}
-  proc winShowWindow*(h: HWND; cmd: cint): cint {.importc: "ShowWindow", stdcall, dynlib: User32Lib.}
-  proc winSetWindowTextW*(h: HWND; t: ptr uint16): cint {.importc: "SetWindowTextW", stdcall, dynlib: User32Lib.}
-  proc winGetClientRect*(h: HWND; r: ptr WINRECT): cint {.importc: "GetClientRect", stdcall, dynlib: User32Lib.}
-  proc winAdjustWindowRect*(r: ptr WINRECT; style: uint32; menu: cint): cint {.importc: "AdjustWindowRect", stdcall, dynlib: User32Lib.}
-  proc winGetDc*(h: HWND): HDC {.importc: "GetDC", stdcall, dynlib: User32Lib.}
-  proc winReleaseDc*(h: HWND; dc: HDC): cint {.importc: "ReleaseDC", stdcall, dynlib: User32Lib.}
-  proc winDefWindowProcW*(h: HWND; m: uint32; wp: uint64; lp: int64): int64 {.importc: "DefWindowProcW", stdcall, dynlib: User32Lib.}
-  proc winPeekMessageW*(msg: ptr MSG; h: HWND; minM, maxM, rem: uint32): cint {.importc: "PeekMessageW", stdcall, dynlib: User32Lib.}
-  proc winMsgWait*(cnt: uint32; handles: pointer; waitAll: cint; ms, mask: uint32): uint32 {.importc: "MsgWaitForMultipleObjects", stdcall, dynlib: User32Lib.}
-  proc winTranslateMsg*(msg: ptr MSG): cint {.importc: "TranslateMessage", stdcall, dynlib: User32Lib.}
-  proc winDispatchMsgW*(msg: ptr MSG): int64 {.importc: "DispatchMessageW", stdcall, dynlib: User32Lib.}
+  proc winShowWindow*(h: nil HWND; cmd: cint): cint {.importc: "ShowWindow", stdcall, dynlib: User32Lib.}
+  proc winSetWindowTextW*(h: nil HWND; t: nil ptr uint16): cint {.importc: "SetWindowTextW", stdcall, dynlib: User32Lib.}
+  proc winGetClientRect*(h: nil HWND; r: nil ptr WINRECT): cint {.importc: "GetClientRect", stdcall, dynlib: User32Lib.}
+  proc winAdjustWindowRect*(r: nil ptr WINRECT; style: uint32; menu: cint): cint {.importc: "AdjustWindowRect", stdcall, dynlib: User32Lib.}
+  proc winGetDc*(h: nil HWND): HDC {.importc: "GetDC", stdcall, dynlib: User32Lib.}
+  proc winReleaseDc*(h: nil HWND; dc: nil HDC): cint {.importc: "ReleaseDC", stdcall, dynlib: User32Lib.}
+  proc winDefWindowProcW*(h: nil HWND; m: uint32; wp: uint64; lp: int64): int64 {.importc: "DefWindowProcW", stdcall, dynlib: User32Lib.}
+  proc winPeekMessageW*(msg: nil ptr MSG; h: nil HWND; minM, maxM, rem: uint32): cint {.importc: "PeekMessageW", stdcall, dynlib: User32Lib.}
+  proc winMsgWait*(cnt: uint32; handles: nil pointer; waitAll: cint; ms, mask: uint32): uint32 {.importc: "MsgWaitForMultipleObjects", stdcall, dynlib: User32Lib.}
+  proc winTranslateMsg*(msg: nil ptr MSG): cint {.importc: "TranslateMessage", stdcall, dynlib: User32Lib.}
+  proc winDispatchMsgW*(msg: nil ptr MSG): int64 {.importc: "DispatchMessageW", stdcall, dynlib: User32Lib.}
   proc winGetKeyState*(vk: cint): int16 {.importc: "GetKeyState", stdcall, dynlib: User32Lib.}
-  proc winLoadCursorW*(inst: HINSTANCE; name: pointer): HCURSOR {.importc: "LoadCursorW", stdcall, dynlib: User32Lib.}
-  proc winDwmSetWindowAttribute*(h: HWND; attr: uint32; value: pointer; size: uint32): cint {.importc: "DwmSetWindowAttribute", stdcall, dynlib: DwmApiLib.}
-  proc winDwmGetColorizationColor*(color: ptr uint32; opaque: ptr int32): cint {.importc: "DwmGetColorizationColor", stdcall, dynlib: DwmApiLib.}
-  proc winSystemParametersInfoW*(action: uint32; param: uint32; data: pointer; winini: uint32): cint {.importc: "SystemParametersInfoW", stdcall, dynlib: User32Lib.}
-  proc winRegOpenKeyExW*(key: pointer; sub: ptr uint16; opts: uint32; access: uint32; outKey: ptr pointer): cint {.importc: "RegOpenKeyExW", stdcall, dynlib: AdvapiLib.}
-  proc winRegQueryValueExW*(key: pointer; name: ptr uint16; reserved: pointer; typ: ptr uint32; data: ptr uint8; size: ptr uint32): cint {.importc: "RegQueryValueExW", stdcall, dynlib: AdvapiLib.}
-  proc winRegCloseKey*(key: pointer): cint {.importc: "RegCloseKey", stdcall, dynlib: AdvapiLib.}
-  proc winSetCursor*(c: HCURSOR): HCURSOR {.importc: "SetCursor", stdcall, dynlib: User32Lib.}
-  proc winSetWindowLongPtr*(h: HWND; idx: cint; val: int64): int64 {.importc: "SetWindowLongPtrW", stdcall, dynlib: User32Lib.}
-  proc winGetWindowLongPtr*(h: HWND; idx: cint): int64 {.importc: "GetWindowLongPtrW", stdcall, dynlib: User32Lib.}
-  proc winOpenClipboard*(h: HWND): cint {.importc: "OpenClipboard", stdcall, dynlib: User32Lib.}
+  proc winLoadCursorW*(inst: nil HINSTANCE; name: nil pointer): HCURSOR {.importc: "LoadCursorW", stdcall, dynlib: User32Lib.}
+  proc winDwmSetWindowAttribute*(h: nil HWND; attr: uint32; value: nil pointer; size: uint32): cint {.importc: "DwmSetWindowAttribute", stdcall, dynlib: DwmApiLib.}
+  proc winDwmGetColorizationColor*(color: nil ptr uint32; opaque: nil ptr int32): cint {.importc: "DwmGetColorizationColor", stdcall, dynlib: DwmApiLib.}
+  proc winSystemParametersInfoW*(action: uint32; param: uint32; data: nil pointer; winini: uint32): cint {.importc: "SystemParametersInfoW", stdcall, dynlib: User32Lib.}
+  proc winRegOpenKeyExW*(key: nil pointer; sub: nil ptr uint16; opts: uint32; access: uint32; outKey: nil ptr pointer): cint {.importc: "RegOpenKeyExW", stdcall, dynlib: AdvapiLib.}
+  proc winRegQueryValueExW*(key: nil pointer; name: nil ptr uint16; reserved: nil pointer; typ: nil ptr uint32; data: nil ptr uint8; size: nil ptr uint32): cint {.importc: "RegQueryValueExW", stdcall, dynlib: AdvapiLib.}
+  proc winRegCloseKey*(key: nil pointer): cint {.importc: "RegCloseKey", stdcall, dynlib: AdvapiLib.}
+  proc winSetCursor*(c: nil HCURSOR): HCURSOR {.importc: "SetCursor", stdcall, dynlib: User32Lib.}
+  proc winSetWindowLongPtr*(h: nil HWND; idx: cint; val: int64): int64 {.importc: "SetWindowLongPtrW", stdcall, dynlib: User32Lib.}
+  proc winGetWindowLongPtr*(h: nil HWND; idx: cint): int64 {.importc: "GetWindowLongPtrW", stdcall, dynlib: User32Lib.}
+  proc winOpenClipboard*(h: nil HWND): cint {.importc: "OpenClipboard", stdcall, dynlib: User32Lib.}
   proc winCloseClipboard*(): cint {.importc: "CloseClipboard", stdcall, dynlib: User32Lib.}
   proc winEmptyClipboard*(): cint {.importc: "EmptyClipboard", stdcall, dynlib: User32Lib.}
   proc winGetClipboardData*(fmt: uint32): HGLOBAL {.importc: "GetClipboardData", stdcall, dynlib: User32Lib.}
-  proc winSetClipboardData*(fmt: uint32; mem: HGLOBAL): pointer {.importc: "SetClipboardData", stdcall, dynlib: User32Lib.}
-  proc winChoosePixelFormat*(dc: HDC; pfd: ptr PIXELFORMATDESCRIPTOR): cint {.importc: "ChoosePixelFormat", stdcall, dynlib: Gdi32Lib.}
-  proc winSetPixelFormat*(dc: HDC; fmt: cint; pfd: ptr PIXELFORMATDESCRIPTOR): cint {.importc: "SetPixelFormat", stdcall, dynlib: Gdi32Lib.}
-  proc winSwapBuffers*(dc: HDC): cint {.importc: "SwapBuffers", stdcall, dynlib: Gdi32Lib.}
-  proc wglCreateContext*(dc: HDC): HGLRC {.importc: "wglCreateContext", stdcall, dynlib: Gl32Lib.}
-  proc wglDeleteContext*(ctx: HGLRC): cint {.importc: "wglDeleteContext", stdcall, dynlib: Gl32Lib.}
-  proc wglMakeCurrent*(dc: HDC; ctx: HGLRC): cint {.importc: "wglMakeCurrent", stdcall, dynlib: Gl32Lib.}
+  proc winSetClipboardData*(fmt: uint32; mem: nil HGLOBAL): pointer {.importc: "SetClipboardData", stdcall, dynlib: User32Lib.}
+  proc winChoosePixelFormat*(dc: nil HDC; pfd: nil ptr PIXELFORMATDESCRIPTOR): cint {.importc: "ChoosePixelFormat", stdcall, dynlib: Gdi32Lib.}
+  proc winSetPixelFormat*(dc: nil HDC; fmt: cint; pfd: nil ptr PIXELFORMATDESCRIPTOR): cint {.importc: "SetPixelFormat", stdcall, dynlib: Gdi32Lib.}
+  proc winSwapBuffers*(dc: nil HDC): cint {.importc: "SwapBuffers", stdcall, dynlib: Gdi32Lib.}
+  proc wglCreateContext*(dc: nil HDC): HGLRC {.importc: "wglCreateContext", stdcall, dynlib: Gl32Lib.}
+  proc wglDeleteContext*(ctx: nil HGLRC): cint {.importc: "wglDeleteContext", stdcall, dynlib: Gl32Lib.}
+  proc wglMakeCurrent*(dc: nil HDC; ctx: nil HGLRC): cint {.importc: "wglMakeCurrent", stdcall, dynlib: Gl32Lib.}
   proc wglGetProcAddress*(name: cstring): pointer {.importc: "wglGetProcAddress", stdcall, dynlib: Gl32Lib.}
-  proc winDragAcceptFiles*(h: HWND; accept: cint) {.importc: "DragAcceptFiles", stdcall, dynlib: Shell32Lib.}
-  proc winDragQueryFileW*(hDrop: pointer; idx: uint32; buf: ptr uint16; cch: uint32): uint32 {.importc: "DragQueryFileW", stdcall, dynlib: Shell32Lib.}
-  proc winDragFinish*(hDrop: pointer) {.importc: "DragFinish", stdcall, dynlib: Shell32Lib.}
+  proc winDragAcceptFiles*(h: nil HWND; accept: cint) {.importc: "DragAcceptFiles", stdcall, dynlib: Shell32Lib.}
+  proc winDragQueryFileW*(hDrop: nil pointer; idx: uint32; buf: nil ptr uint16; cch: uint32): uint32 {.importc: "DragQueryFileW", stdcall, dynlib: Shell32Lib.}
+  proc winDragFinish*(hDrop: nil pointer) {.importc: "DragFinish", stdcall, dynlib: Shell32Lib.}

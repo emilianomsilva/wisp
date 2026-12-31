@@ -99,7 +99,7 @@ proc layoutFlex(w: Widget; path: string; outerC: BoxConstraints; isRow: bool;
   if isRow and w.crossAlign == caaBaseline:
     rowBaselines.setLen(laid.len)
     for i in visIndices:
-      rowBaselines[i] = baselineOf(laid[i].widget, laid[i].rect.h, store)
+      rowBaselines[i] = baselineOfLayoutNode(laid[i], laid[i].rect.h, store)
       maxBase = max(maxBase, rowBaselines[i])
 
   var outChildren = newSeqOfCap[LaidOutNode](n)
@@ -119,8 +119,7 @@ proc layoutFlex(w: Widget; path: string; outerC: BoxConstraints; isRow: bool;
     outChildren.add(ch)
 
   let aid = if w.id.len > 0: w.id else: path
-  LaidOutNode(autoId: aid, widget: w, rect: Rect(x: 0.0'f32, y: 0.0'f32, w: contSize.w, h: contSize.h),
-              children: outChildren)
+  makeLayoutNode(w, aid, Rect(x: 0.0'f32, y: 0.0'f32, w: contSize.w, h: contSize.h), outChildren)
 
 proc layoutScaffold(w: Widget; path: string; outerC: BoxConstraints; measure: TextMeasurer;
                     store: I18nStore; bakedScreens: Table[string, ScreenIR]): LaidOutNode {.raises.} =
@@ -138,7 +137,7 @@ proc layoutScaffold(w: Widget; path: string; outerC: BoxConstraints; measure: Te
     var topN = layoutRel(slots[0], path & "_top", tightWidth(innerW, innerH), measure, store, bakedScreens)
     topN.rect.x = padL; topN.rect.y = padT
     topH = topN.rect.h; outChildren.add(topN)
-  var statusN: LaidOutNode = LaidOutNode(autoId: "", widget: w, rect: Rect(), children: @[]); var hasStatus = false
+  var statusN: LaidOutNode = makeLayoutNode(w, "", Rect(), @[]); var hasStatus = false
   if slots[3].visible:
     statusN = layoutRel(slots[3], path & "_status", tightWidth(innerW, max(0.0'f32, innerH - topH)),
                         measure, store, bakedScreens)
@@ -158,8 +157,7 @@ proc layoutScaffold(w: Widget; path: string; outerC: BoxConstraints; measure: Te
     statusN.rect.x = padL; statusN.rect.y = padT + max(topH, innerH - botH)
     outChildren.add(statusN)
   let aid = if w.id.len > 0: w.id else: path
-  LaidOutNode(autoId: aid, widget: w, rect: Rect(x: 0.0'f32, y: 0.0'f32, w: totalW, h: totalH),
-              children: outChildren)
+  makeLayoutNode(w, aid, Rect(x: 0.0'f32, y: 0.0'f32, w: totalW, h: totalH), outChildren)
 
 proc layoutWrap(w: Widget; path: string; outerC: BoxConstraints; measure: TextMeasurer;
                 store: I18nStore; bakedScreens: Table[string, ScreenIR]): LaidOutNode {.raises.} =
@@ -223,12 +221,12 @@ proc layoutWrap(w: Widget; path: string; outerC: BoxConstraints; measure: TextMe
     var lineMaxBase = 0.0'f32
     if w.crossAlign == caaBaseline:
       for idx in lines[li]:
-        lineMaxBase = max(lineMaxBase, baselineOf(laid[idx].widget, laid[idx].rect.h, store))
+        lineMaxBase = max(lineMaxBase, baselineOfLayoutNode(laid[idx], laid[idx].rect.h, store))
     for pos, idx in lines[li]:
       let crossOff =
         case w.crossAlign
         of caaStart, caaStretch: 0.0'f32
-        of caaBaseline: lineMaxBase - baselineOf(laid[idx].widget, laid[idx].rect.h, store)
+        of caaBaseline: lineMaxBase - baselineOfLayoutNode(laid[idx], laid[idx].rect.h, store)
         of caaCenter: (lineCrosses[li] - laid[idx].rect.h) * 0.5'f32
         of caaEnd: lineCrosses[li] - laid[idx].rect.h
       laid[idx].rect.x = w.padding.left + cursor
@@ -236,6 +234,5 @@ proc layoutWrap(w: Widget; path: string; outerC: BoxConstraints; measure: TextMe
       cursor += laid[idx].rect.w + (if pos + 1 < n: w.gap + extraGap else: 0.0'f32)
     lineY += lineCrosses[li] + w.gap
   let aid = if w.id.len > 0: w.id else: path
-  LaidOutNode(autoId: aid, widget: w, rect: Rect(x: 0.0'f32, y: 0.0'f32, w: contSize.w, h: contSize.h),
-              children: laid)
+  makeLayoutNode(w, aid, Rect(x: 0.0'f32, y: 0.0'f32, w: contSize.w, h: contSize.h), laid)
 

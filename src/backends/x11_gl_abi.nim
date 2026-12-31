@@ -130,6 +130,10 @@ type
     colormap*: XColormap
     cursor*: XCursor
 
+  XClassHint* = object
+    resName*: cstring
+    resClass*: cstring
+
   XSizeHints* = object
     flags*: int64
     x*, y*, width*, height*: cint
@@ -248,6 +252,7 @@ proc xStoreName*(dpy: XDisplay; w: XWindow; name: cstring): cint {.importc: "XSt
 proc xInternAtom*(dpy: XDisplay; name: cstring; onlyIfExists: cint): XAtom {.importc: "XInternAtom", dynlib: X11Lib.}
 proc xSetWmProtocols*(dpy: XDisplay; w: XWindow; protos: ptr XAtom; count: cint): cint {.importc: "XSetWMProtocols", dynlib: X11Lib.}
 proc xSetWmNormalHints*(dpy: XDisplay; w: XWindow; hints: ptr XSizeHints) {.importc: "XSetWMNormalHints", dynlib: X11Lib.}
+proc xSetClassHint*(dpy: XDisplay; w: XWindow; hint: ptr XClassHint): cint {.importc: "XSetClassHint", dynlib: X11Lib.}
 proc xPending*(dpy: XDisplay): cint {.importc: "XPending", dynlib: X11Lib.}
 proc xNextEvent*(dpy: XDisplay; ev: ptr XEventRaw): cint {.importc: "XNextEvent", dynlib: X11Lib.}
 proc xCheckTypedWindowEvent*(dpy: XDisplay; w: XWindow; evType: cint; ev: ptr XEventRaw): cint {.importc: "XCheckTypedWindowEvent", dynlib: X11Lib.}
@@ -275,6 +280,14 @@ proc xGetWindowProperty*(dpy: XDisplay; w: XWindow; prop: XAtom; off, len: int64
 proc xSetSelectionOwner*(dpy: XDisplay; sel: XAtom; owner: XWindow; time: uint64): cint {.importc: "XSetSelectionOwner", dynlib: X11Lib.}
 proc xGetSelectionOwner*(dpy: XDisplay; sel: XAtom): XWindow {.importc: "XGetSelectionOwner", dynlib: X11Lib.}
 proc xConvertSelection*(dpy: XDisplay; sel, target, prop: XAtom; req: XWindow; time: uint64): cint {.importc: "XConvertSelection", dynlib: X11Lib.}
+proc xCreateImage*(dpy: XDisplay; visual: pointer; depth, format, offset: cint;
+                   data: pointer; width, height: cuint; bitmapPad, bytesPerLine: cint): nil pointer {.importc: "XCreateImage", dynlib: X11Lib.}
+proc xPutImage*(dpy: XDisplay; drawable: XWindow; gc, image: pointer;
+                srcX, srcY, dstX, dstY: cint; width, height: cuint): cint {.importc: "XPutImage", dynlib: X11Lib.}
+proc xCreateGC*(dpy: XDisplay; drawable: XWindow; valuemask: culong; values: pointer): nil pointer {.importc: "XCreateGC", dynlib: X11Lib.}
+proc xFreeGC*(dpy: XDisplay; gc: pointer): cint {.importc: "XFreeGC", dynlib: X11Lib.}
+proc xGetGeometry*(dpy: XDisplay; drawable: XWindow; root: ptr XWindow;
+                   x, y: ptr cint; w, h, bw, depth: ptr cuint): cint {.importc: "XGetGeometry", dynlib: X11Lib.}
 
 proc glXChooseFbConfig*(dpy: XDisplay; scr: cint; attribs: ptr cint; n: ptr cint): nil ptr GlxFbConfig {.importc: "glXChooseFBConfig", dynlib: GlxLib.}
 proc glXGetVisualFromFbConfig*(dpy: XDisplay; cfg: GlxFbConfig): nil ptr XVisualInfo {.importc: "glXGetVisualFromFBConfig", dynlib: GlxLib.}

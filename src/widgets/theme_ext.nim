@@ -92,19 +92,20 @@ type
   ThemeValues* = Table[string, Color]
 
 proc defaultTextTheme*(base: ThemeData): TextTheme =
+  ## Type scale derived entirely from ThemeData typography tokens.
   result = initTable[string, VisualStyle]()
   let entries = [
-    ("displayLarge", 57.0'f32, 700'i32),
-    ("headlineMedium", 28.0'f32, 600'i32),
-    ("titleLarge", 22.0'f32, 600'i32),
-    ("titleMedium", 16.0'f32, 500'i32),
-    ("bodyLarge", 16.0'f32, 400'i32),
-    ("bodyMedium", 14.0'f32, 400'i32),
-    ("labelLarge", 14.0'f32, 500'i32),
-    ("labelSmall", 11.0'f32, 500'i32)]
+    ("displayLarge", base.fontSizeDisplay * 1.6'f32, base.fontWeightBold),
+    ("headlineMedium", base.fontSizeDisplay, base.fontWeightSemiBold),
+    ("titleLarge", base.fontSizeTitle, base.fontWeightSemiBold),
+    ("titleMedium", base.fontSizeLg, base.fontWeightMedium),
+    ("bodyLarge", base.fontSizeLg, base.fontWeightRegular),
+    ("bodyMedium", base.fontSizeBase, base.fontWeightRegular),
+    ("labelLarge", base.fontSizeBase, base.fontWeightMedium),
+    ("labelSmall", base.fontSizeXs, base.fontWeightMedium)]
   for (key, size, weight) in entries:
     var sty = baseVisualStyle(base, Color(), Color(), base.textMain, weight, size, 0.0'f32, 0.0'f32)
-    sty.lineHeight = size * 1.25'f32
+    sty.lineHeight = size * base.lineHeightRatio
     result[key] = sty
 
 func extColor*(vals: ThemeValues; key: string; fallback: Color): Color {.inline.} =

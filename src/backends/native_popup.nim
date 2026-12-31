@@ -19,7 +19,7 @@ type
       wl*: WaylandPopup
       x11*: X11Popup
     elif defined(windows):
-      win32*: Win32Popup
+      win32*: nil Win32Popup
     elif defined(macosx):
       cocoa*: CocoaPopup
   NativePopup* = nil ref NativePopupObj

@@ -2,7 +2,8 @@
 ## Layer 3 (backends): imports contracts/*, sibling backends and std/* ONLY.
 
 import contracts/[events, os_types]
-import ./[os_services, platform_common, platform_x11_types, x11_clipboard_dnd, x11_gl_abi]
+import ./[os_services, platform_common, platform_x11_controls, platform_x11_types,
+          x11_clipboard_dnd, x11_gl_abi]
 
 proc handleKeyPress(p: X11Platform; kev: var XKeyEv) =
   var buf = newString(64)
@@ -86,7 +87,19 @@ proc dispatchX11Event*(p: X11Platform; ev: var XEventRaw; input: var UiInputStat
   of ButtonPressEv:
     p.lastMouseX = float32(ev.button.x) * invS; p.lastMouseY = float32(ev.button.y) * invS
     input.mouseX = p.lastMouseX; input.mouseY = p.lastMouseY
-    if ev.button.button == 1'u32: input.mouseDown = true; input.mouseJustPressed = true
+    if ev.button.button == 1'u32:
+      ## A fresh left press is authoritative for the drag/resize state; an
+      ## edge press is consumed by the WM resize grab instead of widgets.
+      p.resizing = false
+      p.moveStarted = false
+      p.pressRootX = int32(ev.button.xRoot)
+      p.pressRootY = int32(ev.button.yRoot)
+      p.mouseDown = true
+      if startX11EdgeResize(p):
+        p.mouseDown = false
+        redrawn = true
+        return
+      input.mouseDown = true; input.mouseJustPressed = true
     elif ev.button.button == 2'u32: input.middleMouseDown = true
     elif ev.button.button == 3'u32: input.rightMouseDown = true
     elif ev.button.button == 4'u32: input.wheelDeltaY += 1.0'f32
@@ -97,7 +110,9 @@ proc dispatchX11Event*(p: X11Platform; ev: var XEventRaw; input: var UiInputStat
   of ButtonReleaseEv:
     p.lastMouseX = float32(ev.button.x) * invS; p.lastMouseY = float32(ev.button.y) * invS
     input.mouseX = p.lastMouseX; input.mouseY = p.lastMouseY
-    if ev.button.button == 1'u32: input.mouseDown = false; input.mouseJustReleased = true
+    if ev.button.button == 1'u32:
+      p.mouseDown = false; p.moveStarted = false; p.resizing = false
+      input.mouseDown = false; input.mouseJustReleased = true
     redrawn = true
   of KeyPressEv: handleKeyPress(p, ev.key); redrawn = true
   of SelectionRequestEv: handleX11SelectionRequest(p.dpy, p.atomClipboard, p.atomTargets, p.atomUtf8, p.clipOwnedText, ev.selReq)

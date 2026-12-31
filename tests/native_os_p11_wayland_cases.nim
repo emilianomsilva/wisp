@@ -3,9 +3,53 @@
 
 import std/[posix, times]
 import contracts/[geometry, nodes, os_types]
-import backends/[platform_native, popup_math, render_backend, render_vulkan,
+import backends/[platform_common, platform_native, popup_math, render_backend, render_vulkan,
                  wayland_abi, wayland_clipboard, wayland_descriptors,
                  wayland_keyrepeat, wayland_popup, wayland_text_input]
+
+proc testWindowChromeHelpers*() =
+  ## Shared window drag/resize helpers: edge hit-testing, resize cursors,
+  ## drag-region exclusion of interactive descendants, and frame math.
+  doAssert winEdgeAt(0.0'f32, 0.0'f32, 100.0'f32, 100.0'f32) ==
+           (winEdgeTop or winEdgeLeft)
+  doAssert winEdgeAt(50.0'f32, 50.0'f32, 100.0'f32, 100.0'f32) == 0'u32
+  doAssert winEdgeAt(99.0'f32, 99.0'f32, 100.0'f32, 100.0'f32) ==
+           (winEdgeBottom or winEdgeRight)
+  doAssert winEdgeAt(50.0'f32, 2.0'f32, 100.0'f32, 100.0'f32) == winEdgeTop
+  doAssert winEdgeAt(0.0'f32, 0.0'f32, 0.0'f32, 0.0'f32) == 0'u32
+  doAssert winEdgeCursor(winEdgeTop or winEdgeLeft) == ckResizeNWSE
+  doAssert winEdgeCursor(winEdgeTop or winEdgeRight) == ckResizeNESW
+  doAssert winEdgeCursor(winEdgeBottom or winEdgeLeft) == ckResizeNESW
+  doAssert winEdgeCursor(winEdgeLeft) == ckResizeEW
+  doAssert winEdgeCursor(winEdgeTop) == ckResizeNS
+  doAssert winEdgeCursor(0'u32) == ckDefault
+
+  let nodes = @[
+    InteractiveNode(id: "appbar", kind: nkPanel, dragRegion: true, parentId: "",
+                    rect: Rect(x: 0.0'f32, y: 0.0'f32, w: 800.0'f32, h: 48.0'f32)),
+    InteractiveNode(id: "btnMin", kind: nkButton, parentId: "appbar",
+                    rect: Rect(x: 700.0'f32, y: 8.0'f32, w: 32.0'f32, h: 28.0'f32)),
+    InteractiveNode(id: "btnIcon", kind: nkIcon, parentId: "btnMin",
+                    rect: Rect(x: 706.0'f32, y: 12.0'f32, w: 16.0'f32, h: 16.0'f32)),
+    InteractiveNode(id: "content", kind: nkPanel, parentId: "",
+                    rect: Rect(x: 0.0'f32, y: 48.0'f32, w: 800.0'f32, h: 600.0'f32))
+  ]
+  doAssert inDragRegion(nodes, "appbar", 100.0'f32, 20.0'f32)
+  doAssert inDragRegion(nodes, "", 100.0'f32, 20.0'f32)
+  doAssert not inDragRegion(nodes, "btnMin", 710.0'f32, 20.0'f32)
+  doAssert not inDragRegion(nodes, "btnIcon", 710.0'f32, 20.0'f32)
+  doAssert not inDragRegion(nodes, "content", 100.0'f32, 120.0'f32)
+
+  let rRight = resizedFrame(10.0, 20.0, 300.0, 200.0, winEdgeRight, 25.0, 0.0, 100.0, 80.0)
+  doAssert rRight.x == 10.0 and rRight.y == 20.0 and rRight.w == 325.0 and rRight.h == 200.0
+  let rLeft = resizedFrame(10.0, 20.0, 300.0, 200.0, winEdgeLeft, -25.0, 0.0, 100.0, 80.0)
+  doAssert rLeft.x == -15.0 and rLeft.w == 325.0
+  let rTop = resizedFrame(10.0, 20.0, 300.0, 200.0, winEdgeTop, 0.0, 30.0, 100.0, 80.0)
+  doAssert rTop.y == 20.0 and rTop.h == 230.0
+  let rBottom = resizedFrame(10.0, 20.0, 300.0, 200.0, winEdgeBottom, 0.0, -30.0, 100.0, 80.0)
+  doAssert rBottom.y == -10.0 and rBottom.h == 230.0
+  let rClamp = resizedFrame(10.0, 20.0, 300.0, 200.0, winEdgeTop, 0.0, -500.0, 100.0, 80.0)
+  doAssert rClamp.h == 80.0 and rClamp.y == 20.0
 
 proc testWaylandAndPopupHelpers*() =
   ## Wayland DnD URI-list parsing, text-input-v3 UTF-8 byte->rune cursor, and native popup geometry.
@@ -65,6 +109,7 @@ proc testWaylandAndPopupHelpers*() =
     # BE-10: X11 does not implement IME preedit/spot sync; capability must be honest.
     let xCaps = NativePlatform(useWayland: false).capabilities()
     doAssert not xCaps.canImeSync and xCaps.canDropFiles
+    doAssert xCaps.canInteractiveMoveResize and xCaps.canMoveResize
     let wlCaps = NativePlatform(useWayland: true,
       wl: WaylandPlatform(textInputObj: cast[pointer](1))).capabilities()
     doAssert wlCaps.canImeSync

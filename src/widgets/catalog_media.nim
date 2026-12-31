@@ -8,11 +8,11 @@ proc selectableText*(id: string; text = ""; i18nKey = "";
                      fixedW = -1.0'f32; fixedH = -1.0'f32;
                      theme = defaultDarkTheme()): Widget =
   requireWidgetId(id, "selectableText")
-  let sty = baseVisualStyle(theme, Color(), Color(), theme.textMain, 500'i32, 0.0'f32, 0.0'f32, 0.0'f32, EdgeInsets(), taLeft)
+  let sty = baseVisualStyle(theme, Color(), Color(), theme.textMain, theme.fontWeightMedium, 0.0'f32, 0.0'f32, 0.0'f32, EdgeInsets(), taLeft)
   Widget(id: id, kind: wkSelectableText, fixedW: fixedW, fixedH: fixedH,
          styleNormal: sty, hasExplicitStyle: true, cursor: ckText,
          text: text, i18nKey: i18nKey, overflowPolicy: opEllipsis,
-         minFontSize: 10.0'f32, visible: true)
+         minFontSize: theme.fontSizeXs, visible: true)
 
 proc textField*(id: string; label = ""; placeholder = ""; helper = ""; errorText = "";
                 leading: Widget = Widget(visible: false);
@@ -37,7 +37,7 @@ proc textField*(id: string; label = ""; placeholder = ""; helper = ""; errorText
     inputW.styleFocus.borderColor = theme.danger
   rowCh.add(expanded(child = inputW))
   if visW(trailing): rowCh.add(trailing)
-  colCh.add(row(id = id & ":row", gap = 8.0'f32, children = rowCh))
+  colCh.add(row(id = id & ":row", gap = theme.spacingSm, children = rowCh))
   let foot = if errorText.len > 0: errorText else: helper
   if foot.len > 0:
     var footW = text(id = id & ":helper", text = foot, theme = theme)
@@ -55,7 +55,7 @@ proc imageWidget*(id: string; imgId: string; w = -1.0'f32; h = -1.0'f32;
                   theme = defaultDarkTheme()): Widget =
   requireWidgetId(id, "imageWidget")
   let sty = baseVisualStyle(theme, theme.bgSurface, theme.border, theme.textMain,
-                            400'i32, 0.0'f32, 1.0'f32, theme.radiusSm)
+                            theme.fontWeightRegular, 0.0'f32, theme.borderWidth, theme.radiusSm)
   Widget(id: id, kind: wkImage, fixedW: w, fixedH: h,
          styleNormal: sty, hasExplicitStyle: true, cursor: ckDefault,
          imgId: imgId, fit: fit, semLabel: semanticLabel,

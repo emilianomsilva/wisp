@@ -304,7 +304,7 @@ proc processTextInput*(nodes: var openArray[InteractiveNode];
       nodes[idx].taState.undoStack.delete(0)
     nodes[idx].taState.redoStack.setLen(0)
   if textChanged:
-    events.add(UiEvent(kind: evChange, targetId: nodes[idx].id, rowIndex: NoRow))
+    events.add(UiEvent(kind: evChange, targetId: nodes[idx].id, payload: nodes[idx].text, rowIndex: NoRow))
 
 proc processTextInput*(nodes: var openArray[InteractiveNode];
                        state: var UiInputState;

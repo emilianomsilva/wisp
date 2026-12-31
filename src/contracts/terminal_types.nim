@@ -34,12 +34,12 @@ type
     ## Host PTY service injected by the app (ClipboardOps precedent).
     ## spawn returns a handle id > 0, or 0 when unavailable/refused; a nil
     ## spawn proc means terminals are disabled in this host entirely.
-    spawn*: proc (argv: openArray[string]; cwd: string;
+    spawn*: nil proc (argv: openArray[string]; cwd: string;
                   cols, rows: int32): int32 {.closure, gcsafe, raises: [].}
-    write*: proc (id: int32; data: string) {.closure, gcsafe, raises: [].}
-    resize*: proc (id: int32; cols, rows: int32) {.closure, gcsafe, raises: [].}
-    kill*: proc (id: int32) {.closure, gcsafe, raises: [].}
-    poll*: proc (): seq[PtyDataChunk] {.closure, gcsafe, raises: [].}
+    write*: nil proc (id: int32; data: string) {.closure, gcsafe, raises: [].}
+    resize*: nil proc (id: int32; cols, rows: int32) {.closure, gcsafe, raises: [].}
+    kill*: nil proc (id: int32) {.closure, gcsafe, raises: [].}
+    poll*: nil proc (): seq[PtyDataChunk] {.closure, gcsafe, raises: [].}
 
   TerminalHost* = ref object
     ## Retained terminal state (parser + grid + scrollback + PTY binding).

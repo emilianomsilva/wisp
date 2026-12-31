@@ -1,11 +1,11 @@
 ## Flagship Wisp Studio Native Desktop App (-nim MVP).
 ## Layer 4 (app): wires contracts, core, backends (SDL2 reference path), and embedded assets.
 
-import std/[syncio, os, times]
+import std/[monotimes, os, syncio, times]
 import contracts/events
 import core/[animator, draw_builder, flex_solver, overlay]
 import backends/[platform_sdl, render_gl]
-import ./[bootstrap, demo_state]
+import ./[bootstrap, demo_state, runtime_metrics, runtime_state]
 
 const
   EmbeddedIr = slurp("../../build/main.ssir.json")
@@ -23,16 +23,22 @@ proc irMtime(): int64 {.raises.} =
 
 proc runApp() {.raises.} =
   let boot = initAppBootstrap()
+  discard trimRuntimeMemory()
   let font = boot.font
   let measure = boot.measure
   var app = initDemoApp(currentIr(), EmbeddedLocaleEn, EmbeddedLocalePt)
   app.animator.reducedMotion = boot.appearance.reducedMotion
   registerAppIcons(app.screen)
+  let st = initAppState("wisp-demo")
+  let win = stateWindowSize(st, int32(app.screen.refW1), int32(app.screen.refH1),
+                            int32(app.screen.minWindowW), int32(app.screen.minWindowH))
+  restoreDemoState(app, st)
+  resolveHybridLayout(app.screen, float32(win.w), float32(win.h))
 
   let plat = initPlatformWindow(
     title = app.currentWindowTitle(),
-    width = int32(app.screen.refW1),
-    height = int32(app.screen.refH1),
+    width = win.w,
+    height = win.h,
     minW = int32(app.screen.minWindowW),
     minH = int32(app.screen.minWindowH),
     hidden = false
@@ -42,6 +48,7 @@ proc runApp() {.raises.} =
   let renderer = initGlRenderer(cast[proc (name: cstring): pointer {.cdecl.}](sdlGlGetProcAddress), font)
   renderer.registerImages(app.screen.images)
   defer: renderer.destroy()
+  discard trimRuntimeMemory()
 
   let clipboard = makeClipboardOps()
   var keyEv = TextInputEvent()
@@ -51,8 +58,10 @@ proc runApp() {.raises.} =
   var prevH = 0'i32
   var needsRedraw = true
   var lastIrMtime = irMtime()
+  var lastSaveNs = getMonoTime().ticks
 
   while true:
+    maybeAutosaveState(st, lastSaveNs)
     ## Hot reload: re-extract (nimble extract) rewrites build/main.ssir.json;
     ## pick it up without restarting the app (hot-restart semantics).
     let mt = irMtime()
@@ -60,6 +69,7 @@ proc runApp() {.raises.} =
       lastIrMtime = mt
       try:
         app = initDemoApp(readFile(IrPath), EmbeddedLocaleEn, EmbeddedLocalePt)
+        restoreDemoState(app, st)
         if prevW > 0'i32 and prevH > 0'i32:
           resolveHybridLayout(app.screen, float32(prevW), float32(prevH))
         renderer.registerImages(app.screen.images)
@@ -72,6 +82,7 @@ proc runApp() {.raises.} =
     if sizes.logicalW != prevW or sizes.logicalH != prevH:
       prevW = sizes.logicalW
       prevH = sizes.logicalH
+      discard stateTrackWindow(st, sizes.logicalW, sizes.logicalH)
       resolveHybridLayout(app.screen, float32(sizes.logicalW), float32(sizes.logicalH))
       needsRedraw = true
 
@@ -94,12 +105,18 @@ proc runApp() {.raises.} =
       break
 
     let step = stepAppFrame(app, keyEv, clipboard, measure, dt)
+    if hadInput or step.needsRedraw or step.localeChanged:
+      persistDemoState(app, st)
     if step.localeChanged:
       plat.setWindowTitle(app.currentWindowTitle())
     plat.syncCursor(app.input.hoveredId, app.screen.nodes)
     plat.syncIme(app.input.focusedId, app.screen.nodes)
     if hadInput or step.needsRedraw:
       needsRedraw = true
+  let fin = plat.getSizes()
+  discard stateTrackWindow(st, fin.logicalW, fin.logicalH)
+  persistDemoState(app, st)
+  saveState(st)
 
 when isMainModule:
   try:

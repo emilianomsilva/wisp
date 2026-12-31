@@ -32,13 +32,7 @@ proc onPtrMotion*(data, pr: pointer; tm: uint32; fx, fy: int32) {.cdecl.} =
 
 proc wlEdgeAt(wp: WaylandPlatform): uint32 =
   ## xdg resize-edge bits for the current pointer position (8px margins).
-  if wp.winW <= 0'i32 or wp.winH <= 0'i32: return 0'u32
-  let m = 8.0'f32
-  result = 0'u32
-  if wp.lastY <= m: result = result or 1'u32
-  if wp.lastY >= float32(wp.winH) - m: result = result or 2'u32
-  if wp.lastX <= m: result = result or 4'u32
-  if wp.lastX >= float32(wp.winW) - m: result = result or 8'u32
+  winEdgeAt(wp.lastX, wp.lastY, float32(wp.winW), float32(wp.winH))
 
 proc onPtrButton*(data, pr: pointer; ser, tm, btn, st: uint32) {.cdecl.} =
   discard pr; discard tm

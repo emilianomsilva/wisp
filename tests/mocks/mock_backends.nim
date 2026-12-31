@@ -17,7 +17,7 @@ proc makeMockTextMeasurer*(): TextMeasurer =
 proc makeMockClipboard*(initial = ""): tuple[ops: ClipboardOps, state: MockClipboard] =
   let st = MockClipboard(text: initial)
   let ops = ClipboardOps(
-    getText: proc (): string = st.text,
-    setText: proc (text: string) = st.text = text
+    getText: proc (): string {.closure, gcsafe, raises: [].} = st.text,
+    setText: proc (text: string) {.closure, gcsafe, raises: [].} = st.text = text
   )
   result = (ops: ops, state: st)

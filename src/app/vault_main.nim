@@ -4,11 +4,11 @@
 ## AT-SPI2 accessible tree), and the unified render_backend selector (OpenGL 3.3
 ## Core default, opt-in Vulkan via env).
 
-import std/[dirs, os, paths, syncio]
+import std/[dirs, monotimes, os, paths, syncio]
 import contracts/[events, os_types]
 import core/[animator, draw_builder, flex_solver]
 import backends/[a11y_linux, os_services, platform_native, render_backend, render_vulkan]
-import ./[bootstrap, vault_state]
+import ./[bootstrap, runtime_metrics, runtime_state, vault_state]
 
 const
   VaultIr = slurp("../../build/media_vault_p11.ssir.json")
@@ -54,15 +54,20 @@ proc handleOsDialogAction(app: var VaultApp; plat: NativePlatform; trayTitle: st
 
 proc runVaultApp() {.raises.} =
   let boot = initAppBootstrap()
+  discard trimRuntimeMemory()
   let font = boot.font
   let measure = boot.measure
   var app = initVaultApp(VaultIr, LocaleEn)
   app.animator.reducedMotion = boot.appearance.reducedMotion
   registerAppIcons(app.screen)
+  let st = initAppState("wisp-vault")
+  let win = stateWindowSize(st, int32(app.screen.refW1), int32(app.screen.refH1),
+                            480'i32, 520'i32)
+  restoreVaultState(app, st)
 
   let plat = initNativePlatform(
     title = app.screen.title,
-    width = int32(app.screen.refW1), height = int32(app.screen.refH1),
+    width = win.w, height = win.h,
     minW = 480'i32, minH = 520'i32, hidden = false
   )
   defer: plat.destroy()
@@ -74,6 +79,7 @@ proc runVaultApp() {.raises.} =
   let renderer = initRenderBackend(plat, font)
   defer: renderer.destroy()
   renderer.registerImages(app.screen.images)
+  discard trimRuntimeMemory()
   let vkLabel =
     if renderer.activeKind == gbVulkan:
       let vk = probeVulkanSupport()
@@ -92,11 +98,14 @@ proc runVaultApp() {.raises.} =
   var prevA11yId = app.latestA11yTree.focusedId
   var prevAnnouncement = app.latestAnnouncement
   var needsRedraw = true
+  var lastSaveNs = getMonoTime().ticks
 
   while true:
+    maybeAutosaveState(st, lastSaveNs)
     let sizes = plat.getSizes()
     if sizes.logicalW != prevW or sizes.logicalH != prevH:
       prevW = sizes.logicalW; prevH = sizes.logicalH
+      discard stateTrackWindow(st, sizes.logicalW, sizes.logicalH)
       resolveHybridLayout(app.screen, float32(sizes.logicalW), float32(sizes.logicalH))
       app.syncA11yInspector()
       needsRedraw = true
@@ -133,7 +142,12 @@ proc runVaultApp() {.raises.} =
     plat.syncCursor(app.input.hoveredId, app.screen.nodes)
     plat.syncIme(app.input.focusedId, app.screen.nodes)
     if hadInput or stepped:
+      persistVaultState(app, st)
       needsRedraw = true
+  let fin = plat.getSizes()
+  discard stateTrackWindow(st, fin.logicalW, fin.logicalH)
+  persistVaultState(app, st)
+  saveState(st)
 
 when isMainModule:
   try:

@@ -2,7 +2,7 @@
 ## Dynamically loads libwayland-client.so.0, libwayland-egl.so.1, libEGL.so.1, libxkbcommon.so.0.
 ## Layer 3 (backends): imports contracts/*, wayland_abi, and std/* ONLY.
 
-import std/[math, os, posix/posix, strutils, monotimes, syncio]
+import std/[dirs, math, os, paths, posix/posix, strutils, monotimes, syncio]
 import contracts/events
 import ./[gl_loader, platform_wayland_win, wayland_abi, wayland_clipboard,
   wayland_input, wayland_keyrepeat, wayland_load, wayland_text_input]
@@ -118,8 +118,54 @@ proc onRegRemove(data, reg: pointer; name: uint32) {.cdecl.} = (discard data; di
 
 proc destroy*(wp: WaylandPlatform)
 
+proc preferPrimaryEglVendor() {.raises.} =
+  ## GLVND loads every installed EGL vendor library on first use, which pulls
+  ## in unused driver compilers/stacks (e.g. NVIDIA's when the primary GPU is
+  ## Intel/AMD Mesa, or Mesa's LLVM when NVIDIA is primary). When the DRM
+  ## boot GPU is non-NVIDIA, restrict EGL vendors to Mesa. Users can opt out
+  ## with WISP_EGL_VENDORS=all or by setting __EGL_VENDOR_LIBRARY_FILENAMES.
+  if getEnv("__EGL_VENDOR_LIBRARY_FILENAMES").len > 0: return
+  let mode = getEnv("WISP_EGL_VENDORS").strip().toLowerAscii()
+  if mode == "all" or mode == "1": return
+  if getEnv("__NV_PRIME_RENDER_OFFLOAD").len > 0 or getEnv("DRI_PRIME").len > 0: return
+  var primaryVendor = ""
+  for i in 0 .. 15:
+    let base = "/sys/class/drm/card" & $i
+    let bv = base & "/device/boot_vga"
+    if not fileExists(bv): continue
+    try:
+      if readFile(bv).strip() == "1":
+        let vf = base & "/device/vendor"
+        if fileExists(vf): primaryVendor = readFile(vf).strip().toLowerAscii()
+        break
+    except ErrorCode: discard
+  if primaryVendor.len == 0 or primaryVendor == "0x10de": return
+  var mesaFiles: seq[string] = @[]
+  for dir in ["/etc/glvnd/egl_vendor.d", "/usr/local/share/glvnd/egl_vendor.d",
+              "/usr/share/glvnd/egl_vendor.d"]:
+    let dp = path(dir)
+    if not dirExists(dp): continue
+    try:
+      for kind, p in walkDir(dp):
+        if kind notin {pcFile, pcLinkToFile}: continue
+        let pstr = $p
+        if not pstr.toLowerAscii().endsWith(".json"): continue
+        try:
+          let content = readFile(pstr).toLowerAscii()
+          if content.contains("\"library_path\"") and content.contains("mesa"):
+            mesaFiles.add(pstr)
+        except ErrorCode: discard
+    except ErrorCode: discard
+  if mesaFiles.len == 0: return
+  var joined = ""
+  for f in mesaFiles:
+    if joined.len > 0: joined.add(":")
+    joined.add(f)
+  putEnv("__EGL_VENDOR_LIBRARY_FILENAMES", joined)
+
 proc initWaylandPlatform*(title: string; width, height, minW, minH: int32;
                           hidden = false; clientDecorations = false): WaylandPlatform {.raises.} =
+  preferPrimaryEglVendor()
   let libs = loadWaylandLibs()
   if libs == nil: raise IOError
   let dpy = libs.wl.wlConnect(nil)
@@ -209,6 +255,8 @@ proc initWaylandPlatform*(title: string; width, height, minW, minH: int32;
   if xdgTop == nil:
     wp.destroy(); raise IOError
   discard libs.wl.wlAddListener(xdgTop, addr wp.topL, cast[pointer](wp))
+  let envAppId = getEnv("WISP_APP_ID").strip()
+  setWindowAppIdWl(wp, if envAppId.len > 0: envAppId else: "wisp")
   var titleVar = title
   var tArg = [wlArgS(toCString(titleVar))]
   discard wp.wlMarshal(xdgTop, XdgToplevelSetTitle, nil, libs.wl.wlProxyVersion(xdgTop), 0'u32, addr tArg[0])

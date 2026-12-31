@@ -5,6 +5,7 @@ import std/[math, tables]
 import contracts/[draw_cmd, events, geometry, i18n_types, nodes, reactive_types, scene_types]
 import core/[animator, draw_builder, flex_solver, interaction, ir_loader, overlay, reactive,
              scene2d, scene3d, widgets_forms, widgets_table]
+import ./runtime_state
 when not defined(release) or defined(wispInspector):
   import core/inspector
 
@@ -147,6 +148,46 @@ proc layoutStudio*(app: var StudioApp; winW, winH: float32) =
   resolveHybridLayout(app.screen, max(320.0'f32, winW), max(240.0'f32, winH))
   app.inspector.windowW = winW; app.inspector.windowH = winH
   app.syncSceneConfig()
+
+proc restoreStudioState*(app: var StudioApp; st: AppState) =
+  if st == nil: return
+  app.autoOrbit = st.stateGetBool("ui.autoOrbit", app.autoOrbit)
+  app.wireframe = st.stateGetBool("ui.wireframe", app.wireframe)
+  app.useSphere = st.stateGetBool("ui.useSphere", app.useSphere)
+  app.orbitYaw = st.stateGetFloat("ui.orbitYaw", app.orbitYaw)
+  app.orbitPitch = st.stateGetFloat("ui.orbitPitch", app.orbitPitch)
+  app.orbitDist = st.stateGetFloat("ui.orbitDist", app.orbitDist)
+  app.lightPct = st.stateGetFloat("ui.lightPct", app.lightPct)
+  app.presetIdx = int32(st.stateGetInt("ui.presetIdx", int64(app.presetIdx)))
+  when not defined(release) or defined(wispInspector):
+    app.inspector.enabled = st.stateGetBool("ui.inspector", app.inspector.enabled)
+  # Mirror restored state back into the declarative form controls.
+  for id in ["chkAutoOrbit", "chkWireframe"]:
+    let i = findNodeIndex(app.screen.nodes, id)
+    if i >= 0:
+      app.screen.nodes[i].form.checked = if id == "chkAutoOrbit": app.autoOrbit else: app.wireframe
+  let radB = findNodeIndex(app.screen.nodes, "radBoxMesh")
+  let radS = findNodeIndex(app.screen.nodes, "radSphereMesh")
+  if radB >= 0: app.screen.nodes[radB].form.checked = not app.useSphere
+  if radS >= 0: app.screen.nodes[radS].form.checked = app.useSphere
+  let sel = findNodeIndex(app.screen.nodes, "selRenderPreset")
+  if sel >= 0: app.screen.nodes[sel].form.selectedIndex = app.presetIdx
+  let sld = findNodeIndex(app.screen.nodes, "sldOrbitSpeed")
+  if sld >= 0: app.screen.nodes[sld].form.sliderValue = app.lightPct
+  app.syncSceneConfig()
+
+proc persistStudioState*(app: StudioApp; st: AppState) =
+  if st == nil: return
+  st.stateSetBool("ui.autoOrbit", app.autoOrbit)
+  st.stateSetBool("ui.wireframe", app.wireframe)
+  st.stateSetBool("ui.useSphere", app.useSphere)
+  st.stateSetFloat("ui.orbitYaw", app.orbitYaw)
+  st.stateSetFloat("ui.orbitPitch", app.orbitPitch)
+  st.stateSetFloat("ui.orbitDist", app.orbitDist)
+  st.stateSetFloat("ui.lightPct", app.lightPct)
+  st.stateSetInt("ui.presetIdx", int64(app.presetIdx))
+  when not defined(release) or defined(wispInspector):
+    st.stateSetBool("ui.inspector", app.inspector.enabled)
 
 proc stepStudioFrame*(app: var StudioApp; keyEv: TextInputEvent; dt: float32): bool =
   result = false

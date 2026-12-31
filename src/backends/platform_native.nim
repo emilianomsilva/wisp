@@ -1,8 +1,9 @@
 ## Unified Zero-SDL2 Native OS Platform Facade (Win32, macOS Cocoa, Linux Wayland + X11/GLX).
 ## Layer 3 (backends): zero libSDL2 linkage or dependency on any OS target!
 
-import contracts/[events, i18n_types, nodes, os_types, terminal_types]
-import ./[native_popup, platform_cocoa, platform_win32]
+import contracts/[events, geometry, i18n_types, nodes, os_types, terminal_types]
+import ./[native_popup, platform_cocoa, platform_win32, platform_common]
+export platform_common.winEdgeTop, platform_common.winEdgeBottom, platform_common.winEdgeLeft, platform_common.winEdgeRight
 when defined(windows):
   import ./pty_win32
 else:
@@ -10,9 +11,10 @@ else:
 
 when defined(linux) or defined(bsd):
   import std/[os, strutils]
-  import ./[platform_common, platform_wayland, platform_wayland_win, wayland_clipboard,
+  import ./[platform_wayland, platform_wayland_win, wayland_clipboard,
     wayland_probe, wayland_text_input]
-  import ./[platform_x11, platform_x11_multi, platform_x11_popup, platform_x11_win, wayland_abi, wayland_popup, x11_gl_abi]
+  import ./[desktop_integration, platform_x11, platform_x11_multi, platform_x11_popup,
+    platform_x11_win, wayland_abi, wayland_popup, x11_gl_abi]
 elif defined(windows):
   import ./[platform_win32_popup, win32_abi]
 elif defined(macosx):
@@ -33,9 +35,9 @@ type
       wl*: nil WaylandPlatform
       x11*: nil X11Platform
     elif defined(windows):
-      win32*: Win32Platform
+      win32*: nil Win32Platform
     elif defined(macosx):
-      cocoa*: CocoaPlatform
+      cocoa*: nil CocoaPlatform
     backendSummary*: string
     lastHoverIdx*: int
 
@@ -54,7 +56,8 @@ proc nativeGlGetProcAddress*(name: cstring): nil pointer {.cdecl.} =
     discard name; nil
 
 proc initNativePlatform*(title: string; width, height, minW, minH: int32;
-                         hidden = false; clientDecorations = false): NativePlatform {.raises.} =
+                         hidden = false; clientDecorations = false;
+                         software = false): NativePlatform {.raises.} =
   ## Initializes pure-Nim native OS window + OpenGL 3.3 Core context with zero SDL2.
   ## Defaults to OS/server-side window controls (min/max/close); pass
   ## `clientDecorations = true` when drawing a custom titlebar on Wayland.
@@ -65,19 +68,20 @@ proc initNativePlatform*(title: string; width, height, minW, minH: int32;
     let c = initCocoaPlatform(title, width, height, minW, minH, hidden)
     result = NativePlatform(cocoa: c, backendSummary: "Zero-SDL2 (Cocoa/AppKit scale=" & $c.dpiScale & ")")
   elif defined(linux) or defined(bsd):
+    discard ensureDesktopIntegration()
     let wl = probeWaylandSupport()
     let envBackend = getEnv("WISP_BACKEND").toLowerAscii()
     # Prefer native Wayland whenever the compositor socket is actually
     # connectable (probeWaylandSupport verifies it). DISPLAY is set in
     # virtually every Wayland session (XWayland), so gating on it being
     # empty silently forced blurry XWayland windows on GNOME.
-    let wantWl = envBackend == "wayland" or (envBackend != "x11" and wl.available)
+    let wantWl = not software and (envBackend == "wayland" or (envBackend != "x11" and wl.available))
     if wantWl and wl.available and wl.hasWaylandEgl and wl.hasEgl:
       let wlPlat = initWaylandPlatform(title, width, height, minW, minH, hidden, clientDecorations)
       gNativeUseWayland = true
       return NativePlatform(useWayland: true, wl: wlPlat,
         backendSummary: "Zero-SDL2 (Native Wayland " & wl.compositorSocket & "/EGL scale=" & $wlPlat.dpiScale & ")")
-    let x11 = initX11Platform(title, width, height, minW, minH, hidden)
+    let x11 = initX11Platform(title, width, height, minW, minH, hidden, softwareOnly = software)
     gNativeUseWayland = false
     let wlTag = if wl.available: "Wayland=" & wl.compositorSocket & " + X11/GLX" else: "X11/GLX"
     result = NativePlatform(useWayland: false, x11: x11,
@@ -99,12 +103,6 @@ proc setWindowTitle*(p: NativePlatform; title: string) =
       let x11 = p.x11
       if x11 != nil: setWindowTitle(x11, title)
 
-const
-  winEdgeTop* = 1'u32
-  winEdgeBottom* = 2'u32
-  winEdgeLeft* = 4'u32
-  winEdgeRight* = 8'u32
-
 proc capabilities*(p: NativePlatform): PlatformCapabilities =
   ## Reports which window/IME/multi-window features the active backend supports.
   if p == nil:
@@ -117,6 +115,7 @@ proc capabilities*(p: NativePlatform): PlatformCapabilities =
   elif defined(macosx):
     result = PlatformCapabilities(
       canMaximize: true, canFullscreen: true, canMinimize: true,
+      canMoveResize: true, canInteractiveMoveResize: true,
       canImeSync: false, canDropFiles: false, canNativePopup: true)
   elif defined(linux) or defined(bsd):
     if p.useWayland:
@@ -131,7 +130,7 @@ proc capabilities*(p: NativePlatform): PlatformCapabilities =
     else:
       result = PlatformCapabilities(
         canMaximize: true, canFullscreen: true, canMinimize: true,
-        canSetAppId: false, canInteractiveMoveResize: false, canShowWindowMenu: false,
+        canSetAppId: false, canInteractiveMoveResize: true, canShowWindowMenu: false,
         canMoveResize: true, canImeSync: false, canMultiWindow: true, canDropFiles: true, canNativePopup: true
       )
   else:
@@ -197,31 +196,41 @@ proc setWindowAppId*(p: NativePlatform; appId: string) =
 
 proc startWindowMove*(p: NativePlatform): bool =
   result = false
-  ## Wayland/Win32: starts an OS interactive move (needs a preceding pointer
-  ## press). X11/Cocoa: pointer-tracked moves are the app's job; false.
+  ## Starts an OS interactive move from the preceding pointer press (Wayland
+  ## xdg_toplevel.move; X11 _NET_WM_MOVERESIZE; Win32 WM_NCLBUTTONDOWN; Cocoa drag).
   if p == nil: return false
   when defined(windows):
     let w32 = p.win32
     if w32 != nil: result = startWindowMoveWin32(w32)
+  elif defined(macosx):
+    let cocoa = p.cocoa
+    if cocoa != nil: result = startWindowMoveCocoa(cocoa)
   elif defined(linux) or defined(bsd):
     if p.useWayland:
       let wl = p.wl
       if wl != nil: result = startWindowMoveWl(wl)
-  else: result = false
+    else:
+      let x11 = p.x11
+      if x11 != nil: result = startWindowMoveX11(x11)
 
 proc startWindowResize*(p: NativePlatform; edges: uint32): bool =
   result = false
-  ## Wayland/Win32: starts an OS interactive resize along `edges` (winEdge*
-  ## bits). X11/Cocoa: false (see startWindowMove).
+  ## Starts an OS interactive resize along `edges` (winEdge* bits) on every
+  ## backend: Wayland resize, X11 _NET_WM_MOVERESIZE, Win32 hit test, Cocoa frame.
   if p == nil: return false
   when defined(windows):
     let w32 = p.win32
     if w32 != nil: result = startWindowResizeWin32(w32, edges)
+  elif defined(macosx):
+    let cocoa = p.cocoa
+    if cocoa != nil: result = startWindowResizeCocoa(cocoa, edges)
   elif defined(linux) or defined(bsd):
     if p.useWayland:
       let wl = p.wl
       if wl != nil: result = startWindowResizeWl(wl, edges)
-  else: discard edges
+    else:
+      let x11 = p.x11
+      if x11 != nil: result = startWindowResizeX11(x11, edges)
 
 proc showWindowMenu*(p: NativePlatform; x, y: int32): bool =
   result = false
@@ -263,6 +272,18 @@ proc getSizes*(p: NativePlatform): tuple[logicalW, logicalH, drawableW, drawable
       let x11 = p.x11
       if x11 != nil: getSizes(x11) else: (1'i32, 1'i32, 1'i32, 1'i32)
   else: (1000'i32, 700'i32, 1000'i32, 700'i32)
+
+proc presentSoftwareFrame*(p: NativePlatform; w, h: int32; rgba: openArray[uint8];
+                           dirty = Rect()): bool =
+  ## CPU framebuffer present hook: X11 blits via XPutImage; other backends
+  ## currently keep the frame in RenderBackend.swPixels (headless fallback).
+  if p == nil: return false
+  when defined(linux) or defined(bsd):
+    if not p.useWayland:
+      let x11 = p.x11
+      if x11 != nil: return presentSoftwareFrameX11(x11, w, h, rgba, dirty)
+  discard w; discard h; discard rgba; discard dirty
+  false
 
 proc swapBuffers*(p: NativePlatform) =
   if p == nil: return

@@ -54,6 +54,7 @@ type
       edgeWidths*: EdgeInsets
       edgeColors*: EdgeColors
       hasEdgeBorders*: bool
+      isTextDecoration*: bool ## thin underline decoration rect (TUI maps to SGR 4)
     of cmdText:
       x*: float32          ## left edge of the line box, logical px
       y*: float32          ## top edge of the line box, logical px
@@ -66,6 +67,10 @@ type
       monospace*: bool
       letterSpacing*: float32 ## extra px after each glyph (0 = normal)
       fontRole*: int32 ## ADR-015: 0=primary family, 1=icon-font face (glyph icons)
+      underline*: bool
+      strikethrough*: bool
+      dim*: bool
+      inverse*: bool
     of cmdClipPush:
       clipRect*: Rect
       clipRadii*: CornerRadii ## ADR-015 rounded-rect clip; zero radii = square clip

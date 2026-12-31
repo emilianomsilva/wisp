@@ -42,6 +42,7 @@ const
   BaseCents = [6421050'i32, 341820'i32, 18465'i32]
 
 include ./desk_state_helpers_inc
+import ./runtime_state
 proc updateSparkline(app: var DeskApp) =
   let idx = findNodeIndex(app.screen.nodes, "sparkCard")
   if idx < 0: return
@@ -234,6 +235,27 @@ proc initDeskApp*(irJson: string): DeskApp {.raises.} =
   result.selectSymbol(0'i32)
   result.layoutDesk(scr.refW1, scr.refH1)
   result.layoutDetached(340.0'f32, 600.0'f32)
+
+proc restoreDeskState*(app: var DeskApp; st: AppState) =
+  if st == nil: return
+  app.selectSymbol(int32(st.stateGetInt("ui.symbolIdx", int64(app.symbolIdx))))
+  if st.stateGetBool("ui.riskAlert", app.riskAlert) != app.riskAlert:
+    app.toggleRiskAlert()
+  if st.stateGetBool("ui.detach", app.wantDockDetach) != app.wantDockDetach:
+    app.toggleDetachRisk()
+  app.tickCount = int32(st.stateGetInt("ui.tickCount", int64(app.tickCount)))
+  when not defined(release) or defined(wispInspector):
+    if st.stateGetBool("ui.inspector", app.inspector.enabled) != app.inspector.enabled:
+      app.toggleInspector()
+
+proc persistDeskState*(app: DeskApp; st: AppState) =
+  if st == nil: return
+  st.stateSetInt("ui.symbolIdx", int64(app.symbolIdx))
+  st.stateSetBool("ui.riskAlert", app.riskAlert)
+  st.stateSetBool("ui.detach", app.wantDockDetach)
+  st.stateSetInt("ui.tickCount", int64(app.tickCount))
+  when not defined(release) or defined(wispInspector):
+    st.stateSetBool("ui.inspector", app.inspector.enabled)
 
 proc handleButtonAction(app: var DeskApp; id: string) =
   if id == "btnSymBtc" or id == "btnWatchBtc": app.selectSymbol(0'i32)

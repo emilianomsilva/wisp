@@ -1,7 +1,7 @@
 ## AUDIT widget showcase (2026-12-13): one scrollable inspection page with every
 ## declarative widget feature — buttons/icons, forms, text, data, chrome, surfaces/pickers, motion + overlays, and layout primitives.
 ## Layer 4 (app): pure-widget tree over the native GL platform; no baked IR.
-import std/[math, strutils, syncio, tables]
+import std/[math, monotimes, strutils, syncio, tables]
 import contracts/[draw_cmd, events, geometry, i18n_types, nodes, scene_types, style,
                   terminal_types, typography_types, widget_types]
 import core/[animator, art2d, draw_builder, frame_step, gesture_recognizers, icon_fallback, interaction, mesh3d_forms, overlay, scene3d]
@@ -9,7 +9,7 @@ import backends/[font_config, font_stb, platform_native, render_backend, render_
 import widgets/widgets
 when not defined(wispTiny):
   import wisp_lucide_icons ## companion package (pkgs/): Lucide fallback vectors (excluded from tiny builds)
-import ./[bootstrap, icon_setup, native_popup_host, showcase_3d_ext, showcase_canonical_ext, showcase_frame_ext]
+import ./[bootstrap, icon_setup, native_popup_host, runtime_metrics, runtime_state, showcase_3d_ext, showcase_canonical_ext, showcase_frame_ext]
 type
   ShowcaseApp = ref object
     screen: ScreenIR
@@ -125,6 +125,7 @@ proc stepShowcaseFrame(app: var ShowcaseApp; keyEv: TextInputEvent; clip: Clipbo
   if requiresRebuild(app.events): result.structural = true
 proc runShowcaseApp() {.raises.} =
   let boot = initAppBootstrap()
+  discard trimRuntimeMemory()
   let font = boot.font
   let fs = queryFontRenderSettings()
   let sr = font.stemDarkeningReport()
@@ -149,7 +150,21 @@ proc runShowcaseApp() {.raises.} =
   app.animator.reducedMotion = boot.appearance.reducedMotion
   registerAppIcons(app.screen)
   for asset in generateBuiltInPixelAndAnimeAssets(3'i32): app.screen.images.add(asset) ## wkImage demo assets
-  let plat = initNativePlatform(title = app.screen.title, width = 1100'i32, height = 760'i32,
+  let st = initAppState("wisp-audit-showcase")
+  let win = stateWindowSize(st, 1100'i32, 760'i32, 800'i32, 560'i32)
+  app.useLight = st.stateGetBool("theme.light", app.useLight)
+  app.prevLight = app.useLight
+  app.counter = int32(st.stateGetInt("ui.counter", int64(app.counter)))
+  app.segIdx = int32(st.stateGetInt("ui.segIdx", int64(app.segIdx)))
+  app.navIdx = int32(st.stateGetInt("ui.navIdx", int64(app.navIdx)))
+  app.expanded = st.stateGetBool("ui.expanded", app.expanded)
+  app.animOn = st.stateGetBool("ui.animOn", app.animOn)
+  app.showTerminal = st.stateGetBool("ui.terminal", false)
+  app.snapKind = int32(st.stateGetInt("ui.snapKind", int64(app.snapKind)))
+  app.pageIdx = int32(st.stateGetInt("ui.pageIdx", int64(app.pageIdx)))
+  app.carIdx = int32(st.stateGetInt("ui.carIdx", int64(app.carIdx)))
+  app.anim3d = st.stateGetBool("ui.anim3d", app.anim3d)
+  let plat = initNativePlatform(title = app.screen.title, width = win.w, height = win.h,
                                 minW = 800'i32, minH = 560'i32, hidden = false)
   let caps = plat.capabilities()
   echo "[platform] ", plat.backendSummary, " nativePopup=", caps.canNativePopup
@@ -162,6 +177,7 @@ proc runShowcaseApp() {.raises.} =
   echo "[gpu] active backend=", app.backendName
   defer: rb.destroy(); closePopup(app.nativePop); closeNativePopupHost(app.popupHost)
   rb.registerImages(app.screen.images)
+  discard trimRuntimeMemory()
   var keyEv = TextInputEvent()
   var dt = 0.016'f32
   var hadInput = false
@@ -171,10 +187,15 @@ proc runShowcaseApp() {.raises.} =
   var nodes: seq[InteractiveNode] = @[]
   var scratch: seq[UiEvent] = @[]
   ## AnimatedBuilder stays paused until toggled so idle CPU stays near 0%.
+  var lastSaveNs = getMonoTime().ticks
   while true:
+    maybeAutosaveState(st, lastSaveNs)
     let sz = plat.getSizes()
     let resized = sz.logicalW != prevW or sz.logicalH != prevH
-    if resized: prevW = sz.logicalW; prevH = sz.logicalH; needsRebuild = true
+    if resized:
+      prevW = sz.logicalW; prevH = sz.logicalH
+      discard stateTrackWindow(st, sz.logicalW, sz.logicalH)
+      needsRebuild = true
     var th = app.themeOf(); applyOsAppearance(th, app.animator, boot.appearance)
     if needsRebuild:
       app.currentTree = app.buildTree()
@@ -224,8 +245,34 @@ proc runShowcaseApp() {.raises.} =
     if app.wantMin: (app.wantMin = false; plat.minimizeWindow())
     if app.wantMaxToggle: (app.wantMaxToggle = false; app.isMaximized = not app.isMaximized; plat.setWindowMaximized(app.isMaximized))
     if app.wantClose: break
+    if hadInput or step.structural:
+      st.stateSetBool("theme.light", app.useLight)
+      st.stateSetInt("ui.counter", int64(app.counter))
+      st.stateSetInt("ui.segIdx", int64(app.segIdx))
+      st.stateSetInt("ui.navIdx", int64(app.navIdx))
+      st.stateSetBool("ui.expanded", app.expanded)
+      st.stateSetBool("ui.animOn", app.animOn)
+      st.stateSetBool("ui.terminal", app.showTerminal)
+      st.stateSetInt("ui.snapKind", int64(app.snapKind))
+      st.stateSetInt("ui.pageIdx", int64(app.pageIdx))
+      st.stateSetInt("ui.carIdx", int64(app.carIdx))
+      st.stateSetBool("ui.anim3d", app.anim3d)
     plat.syncCursor(app.input.hoveredId, app.screen.nodes)
     plat.syncIme(app.input.focusedId, app.screen.nodes)
+  let fin = plat.getSizes()
+  discard stateTrackWindow(st, fin.logicalW, fin.logicalH)
+  st.stateSetBool("theme.light", app.useLight)
+  st.stateSetInt("ui.counter", int64(app.counter))
+  st.stateSetInt("ui.segIdx", int64(app.segIdx))
+  st.stateSetInt("ui.navIdx", int64(app.navIdx))
+  st.stateSetBool("ui.expanded", app.expanded)
+  st.stateSetBool("ui.animOn", app.animOn)
+  st.stateSetBool("ui.terminal", app.showTerminal)
+  st.stateSetInt("ui.snapKind", int64(app.snapKind))
+  st.stateSetInt("ui.pageIdx", int64(app.pageIdx))
+  st.stateSetInt("ui.carIdx", int64(app.carIdx))
+  st.stateSetBool("ui.anim3d", app.anim3d)
+  saveState(st)
 when isMainModule:
   try:
     runShowcaseApp()
