@@ -14,7 +14,7 @@ proc iconColor(specColor: Color; style: VisualStyle; effOpacity: float32;
 
 proc emitIconDrawCmds*(node: InteractiveNode; style: VisualStyle;
                        effOpacity: float32; rtl: bool;
-                       cmds: var seq[DrawCmd]) =
+                       cmds: var seq[DrawCmd]; dpiScale: float32 = 1.0'f32) =
   ## Emits the node.icon payload. Vector paths scale into the centered
   ## square inscribed in node.rect (uniform scale, never stretched);
   ## directional specs (mirrorRtl) flip horizontally in RTL.
@@ -30,7 +30,7 @@ proc emitIconDrawCmds*(node: InteractiveNode; style: VisualStyle;
     let ox = node.rect.x + (node.rect.w - s) * 0.5'f32
     let oy = node.rect.y + (node.rect.h - s) * 0.5'f32
     for op in spec.paths:
-      let flatPts = flattenVectorOp(int32(op.opKind), op.points, op.closed)
+      let flatPts = flattenVectorOp(int32(op.opKind), op.points, op.closed, dpiScale)
       if flatPts.len < 4:
         continue
       var worldPts = newSeqOfCap[float32](flatPts.len)

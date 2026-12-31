@@ -70,7 +70,14 @@ func strokeJoinOf*(i: int32): StrokeJoinKind {.inline.} =
   of 2'i32: sjBevel
   else: sjMiter
 
-proc flattenVectorOp*(opKind: int32; points: openArray[float32]; closed: bool): seq[float32] =
+func curveSteps*(base: int; scale: float32): int {.inline.} =
+  ## One logical pixel of curve error is the 1x baseline; higher DPI gets a
+  ## proportionally denser polyline, capped to keep icon paths bounded.
+  let s = int(round(max(1.0'f32, scale)))
+  max(base, min(base * max(1, s), 128))
+
+proc flattenVectorOp*(opKind: int32; points: openArray[float32]; closed: bool;
+                      dpiScale: float32 = 1.0'f32): seq[float32] =
   ## ADR-015: flatten voQuad(1)/voCubic(2)/voArc(3) ops to polylines in the same
   ## coordinate space; voPolyline(0) passes through. Arc encodes
   ## [cx, cy, rx, ry, startDeg, endDeg] (degrees, y-down clockwise).
@@ -78,7 +85,7 @@ proc flattenVectorOp*(opKind: int32; points: openArray[float32]; closed: bool): 
   case opKind
   of 1'i32: ## quadratic: start, control, end
     if points.len < 6: return @[]
-    let steps = 16
+    let steps = curveSteps(16, dpiScale)
     for i in 0 .. steps:
       let t = float32(i) / float32(steps)
       let u = 1.0'f32 - t
@@ -86,7 +93,7 @@ proc flattenVectorOp*(opKind: int32; points: openArray[float32]; closed: bool): 
       result.add(u * u * points[1] + 2.0'f32 * u * t * points[3] + t * t * points[5])
   of 2'i32: ## cubic: start, c1, c2, end
     if points.len < 8: return @[]
-    let steps = 24
+    let steps = curveSteps(24, dpiScale)
     for i in 0 .. steps:
       let t = float32(i) / float32(steps)
       let u = 1.0'f32 - t
@@ -96,7 +103,7 @@ proc flattenVectorOp*(opKind: int32; points: openArray[float32]; closed: bool): 
                  3.0'f32 * u * t * t * points[5] + t * t * t * points[7])
   of 3'i32: ## arc
     if points.len < 6: return @[]
-    let steps = 32
+    let steps = curveSteps(32, dpiScale)
     for i in 0 .. steps:
       let deg = points[4] + (points[5] - points[4]) * float32(i) / float32(steps)
       let rad = deg * (3.14159265'f32 / 180.0'f32)

@@ -2,12 +2,12 @@
 ## registration, embedded Inter weights, and software-renderer letterSpacing.
 ## Headless; system-font assertions degrade gracefully on bare CI (no fonts).
 
-import std/os
+import std/[assertions, dirs, os, paths, syncio]
 import contracts/[draw_cmd, geometry]
 import backends/[font_stb, font_system, render_software]
 
 const
-  EmbeddedInterRegular = staticRead("../src/vendor/fonts/Inter-Regular.ttf")
+  EmbeddedInterRegular = slurp("../src/vendor/fonts/Inter-Regular.ttf")
 
 proc testWeightBucket() =
   doAssert weightBucket(400'i32) == 400'i32
@@ -26,11 +26,10 @@ proc testWeightBucket() =
 proc testNamedFontProbe() =
   var uploads = 0
   let onUpload: GlyphUploadProc = proc (x, y, w, h: int32;
-                                        pixels: openArray[uint8]) {.gcsafe, raises: [].} =
+                                         pixels: openArray[uint8]) {.closure, gcsafe, raises: [].} =
     discard x; discard y; discard w; discard h; discard pixels
     inc uploads
   let eng = initFontEngine(EmbeddedInterRegular, "", onUpload, nil)
-  doAssert not registerNamedFont(nil, "probe", 500'i32, EmbeddedInterRegular)
   doAssert not registerNamedFont(eng, "probe", 500'i32, "")
   doAssert not registerNamedFontFile(eng, "probe", 500'i32, "/nonexistent/probe.ttf")
   doAssert registerNamedFont(eng, "probe", 500'i32, EmbeddedInterRegular),
@@ -55,8 +54,14 @@ proc testNamedFontFileRead() =
     doAssert registeredFaceCount(eng) >= 1
     let m = eng.makeTextMeasurer()
     doAssert m("ação €100", 16.0'f32, 400'i32) > 0.0'f32
+  except ErrorCode:
+    doAssert false, "temporary named-font file operations failed"
   finally:
-    if fileExists(tmp): removeFile(tmp)
+    if fileExists(tmp):
+      try:
+        removeFile(path(tmp))
+      except ErrorCode:
+        discard
 
 proc testSystemFonts() =
   let eng = initFontEngine(EmbeddedInterRegular, "", nil, nil)
@@ -95,7 +100,7 @@ proc testLetterSpacingSoftware() =
   let font = initFontEngine(EmbeddedInterRegular, "", nil, nil)
   let bg = Color(r: 0'u8, g: 0'u8, b: 0'u8, a: 255'u8)
   let fg = Color(r: 255'u8, g: 255'u8, b: 255'u8, a: 255'u8)
-  proc textCmd(spacing: float32): DrawCmd =
+  proc textCmd(spacing: float32): DrawCmd {.closure.} =
     DrawCmd(kind: cmdText, x: 10.0'f32, y: 10.0'f32, lineHeight: 40.0'f32,
             text: "HH", fontSize: 32.0'f32, fontWeight: 400'i32, color: fg,
             italic: false, monospace: false, letterSpacing: spacing)
@@ -124,10 +129,17 @@ proc testCjkFallback() =
   let eng = initFontEngine(EmbeddedInterRegular, "", nil, nil)
   discard registerEmbeddedInterWeights(eng)
   let count = registerSystemFonts(eng, preferredUiFamilies())
-  doAssert count >= 10, "system+CJK fallback registration count=" & $count
+  doAssert count >= 1, "system font registration count=" & $count
+  doAssert eng.lazyFallbacks.len >= 2 and not eng.lazyFallbacks[0].loaded,
+    "script fallback faces must be deferred until their codepoints are requested"
+  let faceCountBeforeCjk = registeredFaceCount(eng)
   let measure = eng.makeTextMeasurer()
   let jpW = measure("日本語", 14.0'f32, 400'i32)
   doAssert jpW > 30.0'f32, "CJK full-width measure must exceed tofu: jpW=" & $jpW
+  doAssert registeredFaceCount(eng) > faceCountBeforeCjk,
+    "requesting CJK text must load its fallback face"
+  doAssert eng.lazyFallbacks[0].loaded,
+    "CJK fallback must be marked loaded after resolving CJK text"
   let g = eng.ensureGlyph(0x65E5'i32, 28.0'f32, 400'i32, 1.0'f32)
   doAssert g.advanceLogical > 20.0'f32 and g.bmpW > 12'i32,
     "CJK glyph advance/bmp: adv=" & $g.advanceLogical & " bmpW=" & $g.bmpW

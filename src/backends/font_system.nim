@@ -4,7 +4,7 @@
 ## registerSystemFonts sets the primary family only when none is set yet.
 
 import std/[os, strutils, syncio]
-import ./font_stb
+import ./[font_faces, font_stb]
 
 const
   EmbedExtraFonts = not defined(wispTiny) and not defined(wispMinimalFonts)
@@ -124,6 +124,20 @@ proc registerSystemFonts*(eng: FontEngine; families: seq[string]): int =
     if registerNamedFontFile(eng, envFamily, 400'i32, envPath):
       setPrimaryFamily(eng, envFamily)
       return 1
+  when defined(wispMinimalFonts):
+    result = 0
+    if families.len > 0:
+      for path in systemFontPaths(families[0], 400'i32):
+        if fileExists(path) and registerNamedFontFile(eng, families[0], 400'i32, path):
+          setPrimaryFamily(eng, families[0])
+          inc result
+          break
+      for path in systemFontPaths(families[0], 400'i32, mono = true):
+        if fileExists(path) and registerNamedFontFile(eng, families[0], 400'i32, path,
+                                                       isMono = true):
+          inc result
+          break
+    return
   var total = 0
   var firstRegistered = ""
   for fam in families:
@@ -149,21 +163,23 @@ proc registerSystemFonts*(eng: FontEngine; families: seq[string]): int =
           inc total
           if bucket == 400'i32: mono400Path = path
           break
-  # Script fallbacks (CJK/Arabic/symbols) — registered as named faces so
-  # per-codepoint resolution finds them without becoming the primary family.
+  # Defer large script faces until a glyph in their Unicode block is requested.
   # AUDIT bug #9: Bold variants registered at 700 when present; the 400 faces
   # additionally serve every weight via font_stb's nearest-weight tiers.
-  const ScriptFallbacks: array[7, tuple[family: string, path: string, weight: int32]] = [
-    ("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 400'i32),
-    ("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc", 700'i32),
-    ("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf", 400'i32),
-    ("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf", 700'i32),
-    ("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf", 400'i32),
-    ("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf", 400'i32),
-    ("noto color emoji", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf", 400'i32)]
-  for sf in ScriptFallbacks:
-    if fileExists(sf.path) and registerNamedFontFile(eng, sf.family, sf.weight, sf.path):
-      inc total
+  eng.addLazyFallbackFace("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                          400'i32, lffCjk)
+  eng.addLazyFallbackFace("noto sans cjk", "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+                          700'i32, lffCjk)
+  eng.addLazyFallbackFace("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+                          400'i32, lffArabic)
+  eng.addLazyFallbackFace("noto sans arabic", "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+                          700'i32, lffArabic)
+  eng.addLazyFallbackFace("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols-Regular.ttf",
+                          400'i32, lffSymbols)
+  eng.addLazyFallbackFace("noto sans symbols", "/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf",
+                          400'i32, lffSymbols)
+  eng.addLazyFallbackFace("noto color emoji", "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+                          400'i32, lffEmoji)
   if total > 0 and firstRegistered.len > 0 and primaryFamilyName(eng).len == 0:
     setPrimaryFamily(eng, firstRegistered)
   result = total

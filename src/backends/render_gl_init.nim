@@ -33,7 +33,7 @@ proc initGlRenderer*(getProc: GlGetProc; font: FontEngine): GlRenderer =
     rectProg: rectP, shadowProg: shadowP,
     gradProg: gradP, imageProg: imageP,
     textProg: textP, textLcdProg: textLcdP, copyProg: copyP, lcdDual: false,
-    encodeFinal: false, surfaceFbo: GlFbo(), uCopyVp: -1'i32, uCopyTex: -1'i32, uCopyEncode: -1'i32,
+    encodeFinal: false, surfaceFbo: GlFbo(), surfaceMsaaFbo: 0'u32, surfaceMsaaRbo: 0'u32, surfaceMsaaW: 0'i32, surfaceMsaaH: 0'i32, surfaceMsaaSamples: 0'i32, uCopyVp: -1'i32, uCopyTex: -1'i32, uCopyEncode: -1'i32,
     srgbProbed: false,
     pathProg: pathP, blurProg: blurP,
     images: initTable[string, GlImageTex](),

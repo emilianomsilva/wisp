@@ -1,11 +1,14 @@
 {.feature: "assumeSync".}
 var textSliceA, textSliceB {.threadvar.}: string
 proc transformedPathPoints(opKind: int32; points: openArray[float32];
-                           ox, oy, sx, sy: float32): seq[float32] =
+                           ox, oy, sx, sy: float32; dpiScale: float32 = 1.0'f32): seq[float32] =
   ## ADR-015 flattening fused with the affine map: one owned seq per path.
+  ## Curve density follows the physical pixel scale so thin icon strokes stay
+  ## smooth on HiDPI displays.
   template put(x, y: float32) =
     result.add(ox + x * sx); result.add(oy + y * sy)
-  template curve(steps: int; body: untyped) =
+  template curve(base: int; body: untyped) =
+    let steps {.inject.} = curveSteps(base, dpiScale)
     result = newSeqOfCap[float32](steps * 2 + 2)
     for i {.inject.} in 0 .. steps:
       let t {.inject.} = float32(i) / float32(steps)
@@ -25,7 +28,7 @@ proc transformedPathPoints(opKind: int32; points: openArray[float32];
   of 3'i32:
     if points.len < 6: return @[]
     curve(32):
-      let deg = points[4] + (points[5] - points[4]) * float32(i) / float32(32)
+      let deg = points[4] + (points[5] - points[4]) * float32(i) / float32(steps)
       let rad = deg * (PI / 180.0'f32)
       discard u; put(float32(points[0] + points[2] * cos(rad)), float32(points[1] + points[3] * sin(rad)))
   else:
@@ -35,7 +38,8 @@ proc transformedPathPoints(opKind: int32; points: openArray[float32];
       put(points[pi], points[pi + 1])
 proc emitPanelOrButton(node: InteractiveNode; style: VisualStyle;
                        effOpacity: float32; images: openArray[ImageAsset];
-                       measure: TextMeasurer; cmds: var seq[DrawCmd]) =
+                       measure: TextMeasurer; cmds: var seq[DrawCmd];
+                       dpiScale: float32 = 1.0'f32) =
   let radii = effRadii(style)
   let ew = effEdgeWidths(style)
   let ec = effEdgeColors(style, effOpacity)
@@ -105,7 +109,7 @@ proc emitPanelOrButton(node: InteractiveNode; style: VisualStyle;
   let pathH = if hasButtonIcon: buttonIconBox else: node.rect.h
   template emitPathOp(op: VectorPathOp) =
     let worldPts = transformedPathPoints(int32(op.opKind), op.points,
-      buttonIconX, buttonIconY, pathW, pathH)
+      buttonIconX, buttonIconY, pathW, pathH, dpiScale)
     if worldPts.len >= 4:
       ## AUDIT #4: normalized stroke fractions (<=0.5, e.g. icon_vec 0.075)
       ## scale by the icon box; baked absolute widths (>0.5) pass through.

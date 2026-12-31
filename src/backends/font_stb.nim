@@ -1,4 +1,4 @@
-## UTF-8 font shaper/rasterizer and 2048x2048 lazy shelf-packed glyph atlas.
+## UTF-8 font shaper/rasterizer and 1024x1024 lazy shelf-packed glyph atlas.
 ## Layer 3 (backends): imports contracts/i18n_types ONLY; embeds src/vendor/stb_truetype.h.
 
 import std/[math, os, tables, assertions]

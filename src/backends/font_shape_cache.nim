@@ -37,6 +37,12 @@ proc faceForRequestRaw(eng: FontEngine; cp: int32; weight: int32; mono: bool;
       let fbFt = if i < eng.fallbackFtIdx.len: eng.fallbackFtIdx[i] else: -1
       return (cast[nil ptr StbttFontInfo](addr eng.fallbackInfos[i]), int32(fbFt), 200'i32 + int32(i), slotBold,
               false, true, -1'i32)
+  if eng.loadLazyFallbackFaces(cp, weight):
+    namedIdx = findNamedFace(eng, cp, bucket, mono, 2'i32, italic)
+    if namedIdx < 0'i32:
+      namedIdx = findNamedFace(eng, cp, bucket, mono, 3'i32, italic)
+    if namedIdx >= 0'i32:
+      return namedFaceRequest(eng, namedIdx)
   result = (cast[nil ptr StbttFontInfo](slotInfo), int32(slotFtIdx), slotFaceIdx, slotBold, false, true, -1'i32)
 
 proc faceForRequest*(eng: FontEngine; cp: int32; weight: int32; mono: bool;
@@ -45,7 +51,16 @@ proc faceForRequest*(eng: FontEngine; cp: int32; weight: int32; mono: bool;
   let key = FaceReqKey(cp: cp, weight: weight, mono: mono, italic: italic)
   try:
     if key in eng.faceCache:
-      return eng.faceCache.getOrDefault(key)
+      let cached = eng.faceCache.getOrDefault(key)
+      if not cached.stbValid and eng.lazyFallbacks.len > 0 and
+         eng.loadLazyFallbackFaces(cp, weight):
+        eng.faceCache.clear()
+        result = faceForRequestRaw(eng, cp, weight, mono, italic)
+      else:
+        return cached
+      if eng.faceCache.len >= FaceCacheMax: eng.faceCache.clear()
+      eng.faceCache[key] = result
+      return result
     result = faceForRequestRaw(eng, cp, weight, mono, italic)
     if eng.faceCache.len >= FaceCacheMax: eng.faceCache.clear()
     eng.faceCache[key] = result
@@ -119,6 +134,8 @@ proc shapeRunCached*(eng: FontEngine; text: string; fontSize: float32;
     if eng == nil or not eng.hbOn or text.len == 0: return nil
     if cast[pointer](eng.hbEng) == nil and not eng.enableHarfBuzz(): return nil
     let fsBits = cast[uint32](fontSize)
+    for r in runes(text):
+      discard faceForRequest(eng, int32(r), fontWeight, mono, italic)
     let h = shapeKeyHash(text, fsBits, fontWeight, mono, italic, eng.faceGen)
     let existing = addr eng.shapeCache.mgetOrPut(h, @[])
     for entry in existing[]:

@@ -147,13 +147,65 @@ proc popLayer*(r: GlRenderer) =
   r.flushVerts(r.imageProg, r.imageVao, r.imageVbo, r.uImageVp, addr verts[0], verts.len, ImageFloats)
   r.releaseFbo(st.layer)
 
+proc ensureSurfaceMsaa*(r: GlRenderer; w, h: int32): bool =
+  ## Lazily (re)creates the 4x multisample renderbuffer FBO that resolves
+  ## into surfaceFbo.tex. Returns false when MSAA is unavailable; callers
+  ## then render directly into the surface texture FBO (aliased fallback).
+  const MsaaSamples = 4'i32
+  result = false
+  if w <= 0 or h <= 0: return false
+  if r.surfaceMsaaFbo != 0'u32 and r.surfaceMsaaW == w and r.surfaceMsaaH == h and
+     r.surfaceMsaaSamples == MsaaSamples:
+    return true
+  if r.surfaceMsaaFbo != 0'u32:
+    var fb = r.surfaceMsaaFbo; var rb = r.surfaceMsaaRbo
+    r.gl.deleteRenderbuffers(1, addr rb); r.gl.deleteFramebuffers(1, addr fb)
+    r.surfaceMsaaFbo = 0'u32; r.surfaceMsaaRbo = 0'u32; r.surfaceMsaaW = 0; r.surfaceMsaaH = 0
+    r.surfaceMsaaSamples = 0'i32
+  if r.gl.genFramebuffers == nil or r.gl.genRenderbuffers == nil or
+     r.gl.renderbufferStorageMultisample == nil or r.gl.framebufferRenderbuffer == nil or
+     r.gl.checkFramebufferStatus == nil or r.gl.blitFramebuffer == nil:
+    return false
+  var fbo, rbo: GlUint = 0'u32
+  r.gl.genFramebuffers(1, addr fbo)
+  r.gl.bindFramebuffer(GlFramebuffer, fbo)
+  r.gl.genRenderbuffers(1, addr rbo)
+  r.gl.bindRenderbuffer(GlRenderbuffer, rbo)
+  let fmt: GlInt = if r.linearOn: GlSrgb8Alpha8 else: GlRgba8
+  r.gl.renderbufferStorageMultisample(GlRenderbuffer, GlSizei(MsaaSamples), fmt, w, h)
+  r.gl.framebufferRenderbuffer(GlFramebuffer, GlColorAttachment0, GlRenderbuffer, rbo)
+  let complete = r.gl.checkFramebufferStatus(GlFramebuffer) == GlFramebufferComplete
+  r.gl.bindFramebuffer(GlFramebuffer, r.boundFbo)
+  if complete:
+    r.surfaceMsaaFbo = fbo; r.surfaceMsaaRbo = rbo
+    r.surfaceMsaaW = w; r.surfaceMsaaH = h; r.surfaceMsaaSamples = MsaaSamples
+    result = true
+  else:
+    r.gl.deleteRenderbuffers(1, addr rbo); r.gl.deleteFramebuffers(1, addr fbo)
+
+proc resolveSurfaceMsaa*(r: GlRenderer) =
+  ## Blits the MSAA surface FBO into the surface texture FBO (resolve).
+  ## Must be called after all 2D/3D/overlay passes and before drawEncodeBlit.
+  if r.surfaceMsaaFbo == 0'u32 or r.surfaceFbo.fbo == 0'u32: return
+  r.flushAll()
+  r.gl.bindFramebuffer(GlReadFramebuffer, r.surfaceMsaaFbo)
+  r.gl.bindFramebuffer(GlDrawFramebuffer, r.surfaceFbo.fbo)
+  r.gl.blitFramebuffer(GlInt(0), GlInt(0), GlInt(r.surfaceMsaaW), GlInt(r.surfaceMsaaH),
+                       GlInt(0), GlInt(0), GlInt(r.surfaceFbo.w), GlInt(r.surfaceFbo.h),
+                       GlColorBufferBit, GlEnum(GlNearest))
+  r.gl.bindFramebuffer(GlFramebuffer, r.boundFbo)
+
 proc ensureSurfaceFbo*(r: GlRenderer; w, h: int32): bool =
   ## Phase 3: binds the persistent sRGB surface target (content preserved
   ## across renderFrame + overlay passes). Returns false (and permanently
   ## falls back to the legacy encoded pipeline: uLinear=0 everywhere) when
   ## no sRGB FBO can be allocated on this driver.
   if r.surfaceFbo.fbo != 0'u32 and r.surfaceFbo.w == w and r.surfaceFbo.h == h:
-    r.gl.bindFramebuffer(GlFramebuffer, r.surfaceFbo.fbo); r.boundFbo = r.surfaceFbo.fbo
+    ## Prefer MSAA renderbuffer when available; fall back to direct texture.
+    if r.ensureSurfaceMsaa(w, h):
+      r.gl.bindFramebuffer(GlFramebuffer, r.surfaceMsaaFbo); r.boundFbo = r.surfaceMsaaFbo
+    else:
+      r.gl.bindFramebuffer(GlFramebuffer, r.surfaceFbo.fbo); r.boundFbo = r.surfaceFbo.fbo
     r.gl.viewport(0, 0, w, h)
     return true
   if r.surfaceFbo.fbo != 0'u32:
@@ -175,7 +227,12 @@ proc ensureSurfaceFbo*(r: GlRenderer; w, h: int32): bool =
     r.gl.viewport(0, 0, w, h)
     return false
   r.surfaceFbo = f
-  r.gl.bindFramebuffer(GlFramebuffer, f.fbo); r.boundFbo = f.fbo
+  ## Create MSAA FBO for this surface size.
+  discard r.ensureSurfaceMsaa(w, h)
+  if r.surfaceMsaaFbo != 0'u32:
+    r.gl.bindFramebuffer(GlFramebuffer, r.surfaceMsaaFbo); r.boundFbo = r.surfaceMsaaFbo
+  else:
+    r.gl.bindFramebuffer(GlFramebuffer, f.fbo); r.boundFbo = f.fbo
   r.gl.viewport(0, 0, w, h)
   result = true
 
@@ -197,6 +254,7 @@ proc drawEncodeBlit*(r: GlRenderer) =
   ## Contract: called once by finishFrame AFTER 2D main, 3D, and 2D overlays
   ## have all rendered into surfaceFbo; never between those passes.
   if not r.encodeFinal or r.surfaceFbo.fbo == 0'u32: return
+  r.resolveSurfaceMsaa()
   r.flushAll()
   if r.dumpFrameCount < 2 and r.dumpFrameEnv:
     inc r.dumpFrameCount

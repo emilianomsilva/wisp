@@ -51,6 +51,10 @@ type
     lcdDual*: bool ## true when LCD dual-source text blending is active
     encodeFinal*: bool ## Phase 3: render into sRGB surface FBO + encode blit
     surfaceFbo*: GlFbo ## persistent Phase-3 surface target (never pooled away)
+    surfaceMsaaFbo*: GlUint ## 4x MSAA renderbuffer FBO resolving into surfaceFbo.tex
+    surfaceMsaaRbo*: GlUint ## multisampled color renderbuffer for surfaceMsaaFbo
+    surfaceMsaaW*, surfaceMsaaH*: int32 ## pixel size the MSAA FBO was created for
+    surfaceMsaaSamples*: int32 ## sample count (0 = MSAA unavailable)
     uCopyVp*, uCopyTex*, uCopyEncode*: GlInt
     dumpFrameCount*: int ## env-gated framebuffer PPM dump counter (diagnostics)
     srgbProbed*: bool ## Phase 3: default-framebuffer sRGB probe done

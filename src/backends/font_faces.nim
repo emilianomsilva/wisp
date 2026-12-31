@@ -1,8 +1,8 @@
 ## Named-face glyph resolution and registration for the font engine.
 ## Layer 3 (backends): imports sibling font modules and std/* ONLY.
 
-import std/strutils
-import ./[font_ft_hinter, font_stb_ffi, font_types]
+import std/[os, strutils, syncio]
+import ./[font_cache_types, font_ft_hinter, font_stb_ffi, font_types]
 
 proc faceHasGlyph*(eng: FontEngine; i: int32; cp: int32): bool =
   if cp <= 32'i32: return true
@@ -14,9 +14,68 @@ proc faceHasGlyph*(eng: FontEngine; i: int32; cp: int32): bool =
 func isScriptFallbackFamily*(family: string): bool =
   ## Families registered purely for script coverage (font_system ScriptFallbacks).
   family.contains("cjk") or family.contains("arabic") or family.contains("symbols") or
-    family.contains("emoji") or family.contains("math") or family.contains("devanagari") or
+  family.contains("emoji") or family.contains("math") or family.contains("devanagari") or
     family.contains("hebrew") or family.contains("hangul") or family.contains("thai") or
     family.contains("naskh")
+
+func matchesLazyFallbackGroup(group: LazyFontFallbackGroup; cp: int32): bool =
+  case group
+  of lffArabic:
+    result = (cp >= 0x0600'i32 and cp <= 0x08FF'i32) or
+      (cp >= 0xFB50'i32 and cp <= 0xFDFF'i32) or
+      (cp >= 0xFE70'i32 and cp <= 0xFEFF'i32) or
+      (cp >= 0x1EE00'i32 and cp <= 0x1EEFF'i32)
+  of lffCjk:
+    result = (cp >= 0x2E80'i32 and cp <= 0x9FFF'i32) or
+      (cp >= 0xF900'i32 and cp <= 0xFAFF'i32) or
+      (cp >= 0x20000'i32 and cp <= 0x3134F'i32)
+  of lffEmoji:
+    result = cp >= 0x1F000'i32 and cp <= 0x1FAFF'i32
+  of lffSymbols:
+    result = (cp >= 0x2000'i32 and cp <= 0x2BFF'i32) or
+      (cp >= 0x1D000'i32 and cp <= 0x1D2FF'i32) or
+      (cp >= 0x2600'i32 and cp <= 0x27BF'i32)
+
+proc addLazyFallbackFace*(eng: FontEngine; family, path: string; weight: int32;
+                          group: LazyFontFallbackGroup) =
+  if eng == nil: return
+  for i in 0 ..< eng.lazyFallbacks.len:
+    let fallback = eng.lazyFallbacks[i]
+    if fallback.family == toLowerAscii(family) and fallback.path == path and
+       fallback.weight == weightBucket(weight):
+      return
+  eng.lazyFallbacks.add(LazyFontFallback(
+    family: toLowerAscii(family), path: path, weight: weightBucket(weight),
+    group: group, loaded: false))
+
+proc loadLazyFallbackFaces*(eng: FontEngine; cp, weight: int32): bool =
+  result = false
+  if eng == nil: return false
+  let bucket = weightBucket(weight)
+  for i in 0 ..< eng.lazyFallbacks.len:
+    if eng.lazyFallbacks[i].loaded or
+       (eng.lazyFallbacks[i].weight >= 600'i32 and bucket < 600'i32) or
+       not matchesLazyFallbackGroup(eng.lazyFallbacks[i].group, cp):
+      continue
+    eng.lazyFallbacks[i].loaded = true
+    let path = eng.lazyFallbacks[i].path
+    if not fileExists(path): continue
+    var holder: ref string
+    new(holder)
+    try:
+      holder[] = readFile(path)
+    except ErrorCode:
+      continue
+    let family = eng.lazyFallbacks[i].family
+    let faceWeight = eng.lazyFallbacks[i].weight
+    if eng.registerNamedFace(family, faceWeight, holder, false, false):
+      result = true
+
+proc namedFaceRequest*(eng: FontEngine; namedIdx: int32): FaceReq =
+  let face = eng.namedFaces[int(namedIdx)]
+  result = (cast[nil ptr StbttFontInfo](addr eng.namedFaces[int(namedIdx)].info),
+            face.ftIdx, 100'i32 + namedIdx, face.weight >= 600'i32,
+            face.isItalic, face.stbOk, namedIdx)
 
 proc findNamedFace*(eng: FontEngine; cp: int32; bucket: int32; mono: bool;
                    mode: int32; italic = false): int32 =

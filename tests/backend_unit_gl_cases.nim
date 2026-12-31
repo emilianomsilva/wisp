@@ -1,7 +1,7 @@
 ## Headless GL backend test cases extracted from tests/test_backends_unit.nim.
 ## Uses fake/mock GlProcs; requires zero GPU or SDL2 window.
 
-import std/[os, strutils, tables]
+import std/[assertions, dirs, os, paths, strutils, syncio, tables]
 import contracts/[draw_cmd, geometry]
 import backends/[gl_loader, render_gl, render_gl_images, render_gl_layer,
                  render_gl_types, visual_math]
@@ -58,10 +58,12 @@ proc testLinkProgramsCleanupOnFailure*() =
     getProgramInfoLog: fakeGetProgramInfoLog,
     deleteProgram: fakeDeleteProgram)
   var raised = false
+  let programs: array[2, tuple[vs: string, fs: string]] = [
+    (vs: "vs1", fs: "fs1"), (vs: "vs2bad", fs: "fs2")]
   try:
-    discard fake.linkPrograms([("vs1", "fs1"), ("vs2bad", "fs2")])
-  except IOError:
-    raised = true
+    discard fake.linkPrograms(programs)
+  except ErrorCode as e:
+    raised = e == IOError
   doAssert raised, "second program's shader failure must raise IOError"
   doAssert gFakeGl.deletedProgs.len == 1 and gFakeGl.deletedProgs[0] == 101'u32,
     "first linked program must be deleted on partial failure, deleted=" & $gFakeGl.deletedProgs
@@ -262,7 +264,7 @@ proc testGlImageMipmapsSrgbAndDump*() =
   let content = readFile(dumpPath)
   doAssert content.startsWith("P6\n2 2\n255\n") and
            content.len == "P6\n2 2\n255\n".len + 12
-  removeFile(dumpPath)
+  removeFile(path(dumpPath))
 
 type UploadLog = ref object
   bufferCalls, subCalls: int

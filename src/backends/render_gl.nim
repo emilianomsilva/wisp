@@ -215,7 +215,9 @@ proc renderTargetFbo*(r: GlRenderer): GlUint =
   ## the persistent linear sRGB surface FBO when encodeFinal is active, else the
   ## default framebuffer (direct-sRGB or legacy encoded pipeline). Valid after
   ## beginFrame (which may allocate/choose the surface target).
-  if r.encodeFinal and r.surfaceFbo.fbo != 0'u32: r.surfaceFbo.fbo else: 0'u32
+  if r.encodeFinal and r.surfaceMsaaFbo != 0'u32: r.surfaceMsaaFbo
+  elif r.encodeFinal and r.surfaceFbo.fbo != 0'u32: r.surfaceFbo.fbo
+  else: 0'u32
 
 proc beginFrame*(r: GlRenderer; logicalW, logicalH, drawableW, drawableH: int32; clearColor: Color) =
   ## Starts a frame in the shared target (clears it) for the 2D main pass;
@@ -277,6 +279,11 @@ proc destroy*(r: GlRenderer) =
     var fb = r.surfaceFbo.fbo; var tx = r.surfaceFbo.tex
     r.gl.deleteTextures(1, addr tx); r.gl.deleteFramebuffers(1, addr fb)
     r.surfaceFbo = GlFbo()
+  if r.surfaceMsaaFbo != 0'u32:
+    var mfb = r.surfaceMsaaFbo; var mrb = r.surfaceMsaaRbo
+    r.gl.deleteRenderbuffers(1, addr mrb); r.gl.deleteFramebuffers(1, addr mfb)
+    r.surfaceMsaaFbo = 0'u32; r.surfaceMsaaRbo = 0'u32
+    r.surfaceMsaaW = 0; r.surfaceMsaaH = 0; r.surfaceMsaaSamples = 0'i32
   for _, info in uncheckedBorrow(r.images): (var tid = info.texId; r.gl.deleteTextures(1, addr tid))
   for _, info in uncheckedBorrow(r.emojiTex): (var tid = info.texId; r.gl.deleteTextures(1, addr tid))
   r.images.clear(); r.emojiTex.clear(); r.emojiOrder.setLen(0)

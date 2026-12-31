@@ -38,7 +38,7 @@ var drawOverlayScratch {.threadvar.}: seq[string]
 proc emitSingleNode(screen: var ScreenIR; i: int; state: UiInputState;
                     listRows: Table[string, seq[string]];
                     docHosts: Table[string, DocViewHost]; termHosts: Table[string, TerminalHost]; animator: AnimatorState;
-                    measure: TextMeasurer; frame: var DrawFrame; cmds: var seq[DrawCmd]) {.raises.} =
+                    measure: TextMeasurer; frame: var DrawFrame; cmds: var seq[DrawCmd]; dpiScale: float32 = 1.0'f32) {.raises.} =
   if not isAncestorTreeVisible(frame.index, screen.nodes, i):
     return
   let rm = frame.resolved[i]
@@ -63,7 +63,7 @@ proc emitSingleNode(screen: var ScreenIR; i: int; state: UiInputState;
   screen.nodes[i].rect = rm.rect
   case screen.nodes[i].kind
   of nkPanel, nkButton:
-    emitPanelOrButton(screen.nodes[i], rm.style, rm.effOpacity, screen.images, measure, cmds)
+    emitPanelOrButton(screen.nodes[i], rm.style, rm.effOpacity, screen.images, measure, cmds, dpiScale)
   of nkTextInput:
     emitTextInput(screen.nodes[i], state, rm.style, rm.effOpacity, measure, cmds)
   of nkViewport:
@@ -78,7 +78,7 @@ proc emitSingleNode(screen: var ScreenIR; i: int; state: UiInputState;
   of nkTable:
     emitTableDrawCmds(screen.nodes[i], rm.style, rm.effOpacity, measure, cmds)
   of nkIcon:
-    emitIconDrawCmds(screen.nodes[i], rm.style, rm.effOpacity, screen.direction == ldRtl, cmds)
+    emitIconDrawCmds(screen.nodes[i], rm.style, rm.effOpacity, screen.direction == ldRtl, cmds, dpiScale)
   of nkCheckbox, nkRadio, nkSelect, nkSlider, nkSwitch, nkProgress:
     emitFormWidgetDrawCmds(screen.nodes[i], rm.style, state, rm.effOpacity, measure, cmds, animator.elapsed)
   of nkTerminal:
@@ -132,7 +132,7 @@ proc buildFrameDrawCmds*(screen: var ScreenIR; state: UiInputState;
                          animator: AnimatorState; overlays: OverlayState;
                          measure: TextMeasurer; cmds: var seq[DrawCmd];
                          viewportW = 0.0'f32; viewportH = 0.0'f32;
-                         docHosts: Table[string, DocViewHost] = initTable[string, DocViewHost](); termHosts: Table[string, TerminalHost] = initTable[string, TerminalHost]()) {.raises.} =
+                         docHosts: Table[string, DocViewHost] = initTable[string, DocViewHost](); termHosts: Table[string, TerminalHost] = initTable[string, TerminalHost](); dpiScale: float32 = 1.0'f32) {.raises.} =
   ## Rebuilds painter's-order DrawCmds with transitions, @keyframes, transforms, and overlays.
   cmds.setLen(0); let frame = addr drawFrameScratch
   populateNodeIndex(frame[].index, screen.nodes)
@@ -144,7 +144,7 @@ proc buildFrameDrawCmds*(screen: var ScreenIR; state: UiInputState;
     frame[].roots[i] = rootOverlayForNode(frame[].index, screen.nodes, i)
   for i in 0 .. screen.nodes.high:
     if frame[].roots[i].len == 0:
-      emitSingleNode(screen, i, state, listRows, docHosts, termHosts, animator, measure, frame[], cmds)
+      emitSingleNode(screen, i, state, listRows, docHosts, termHosts, animator, measure, frame[], cmds, dpiScale)
   drawOverlayScratch.setLen(0)
   for ovId in overlays.openIds:
     drawOverlayScratch.add(ovId)
@@ -169,7 +169,7 @@ proc buildFrameDrawCmds*(screen: var ScreenIR; state: UiInputState;
         fillColor: scaleAlpha(ov.backdropColor, prog), borderColor: TransparentColor, borderWidth: 0.0'f32, radius: 0.0'f32))
     for i in 0 .. screen.nodes.high:
       if frame[].roots[i] == ovId:
-        emitSingleNode(screen, i, state, listRows, docHosts, termHosts, animator, measure, frame[], cmds)
+        emitSingleNode(screen, i, state, listRows, docHosts, termHosts, animator, measure, frame[], cmds, dpiScale)
   let effWinH = if viewportH > 0.0'f32: viewportH else: screen.refH1
   for i in 0 .. screen.nodes.high:
     if screen.nodes[i].kind == nkSelect and screen.nodes[i].form.open and
@@ -182,8 +182,8 @@ proc buildFrameDrawCmds*(screen: var ScreenIR; state: UiInputState;
                          listRows: Table[string, seq[string]];
                          measure: TextMeasurer; cmds: var seq[DrawCmd];
                          viewportW = 0.0'f32; viewportH = 0.0'f32;
-                         docHosts: Table[string, DocViewHost] = initTable[string, DocViewHost](); termHosts: Table[string, TerminalHost] = initTable[string, TerminalHost]()) {.raises.} =
+                         docHosts: Table[string, DocViewHost] = initTable[string, DocViewHost](); termHosts: Table[string, TerminalHost] = initTable[string, TerminalHost](); dpiScale: float32 = 1.0'f32) {.raises.} =
   ## Rebuilds painter's-order DrawCmds into reusable buffer cmds (backward-compatible entrypoint).
   let emptyAnim = AnimatorState()
   let ov = initOverlays(screen)
-  buildFrameDrawCmds(screen, state, listRows, emptyAnim, ov, measure, cmds, viewportW, viewportH, docHosts, termHosts)
+  buildFrameDrawCmds(screen, state, listRows, emptyAnim, ov, measure, cmds, viewportW, viewportH, docHosts, termHosts, dpiScale)

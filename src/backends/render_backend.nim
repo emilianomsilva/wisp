@@ -181,10 +181,11 @@ proc renderFrame*(rb: RenderBackend; plat: NativePlatform;
         let gl3d = rb.gl3d
         if gl3d != nil:
           let targetFbo = gl.renderTargetFbo()
+          let targetIsMsaa = targetFbo == gl.surfaceMsaaFbo and gl.surfaceMsaaFbo != 0'u32
           for s in scenes3d:
             if s.clipRect.w > 2.0'f32 and s.clipRect.h > 2.0'f32:
               gl3d.renderScene3D(s.frame, logicalW, logicalH, drawableW, drawableH,
-                                 s.clipRect, targetFbo, gl.linearOn)
+                                 s.clipRect, targetFbo, gl.linearOn, targetIsMsaa)
       else:
         discard scenes3d
       gl.finishFrame()

@@ -12,8 +12,17 @@ const
   WlClipMaxBytes* = 16 * 1024 * 1024
   WlOfferReadTimeoutMs = 2000
 
+when defined(osx):
+  proc variadicFcntl(fd: cint; cmd: cint): cint {.varargs, importc: "fcntl", sideEffect.}
+  proc fcntl3(fd: cint; cmd: cint; arg: cint): cint {.inline.} =
+    variadicFcntl(fd, cmd, arg)
+else:
+  # Keep a single fixed-arity importc shape for nimony n's native stubs.
+  proc fcntl3(fd: cint; cmd: cint; arg: cint): cint {.
+    importc: "fcntl", header: "<fcntl.h>", sideEffect.}
+
 proc setNonBlocking(fd: cint) =
-  discard fcntl(fd, F_SETFL, O_NONBLOCK)
+  discard fcntl3(fd, F_SETFL, O_NONBLOCK)
 
 proc startOfferRead*(wp: WaylandPlatform; offer: pointer; mime: string; forDrop: bool): bool =
   ## Initiates an asynchronous wl_data_offer.receive into a non-blocking pipe.

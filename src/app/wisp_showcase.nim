@@ -688,9 +688,11 @@ proc runShowcase() {.raises.} =
     if needsPresent:
       if app.tab == 3'i32:
         refreshAnimatedScenes(app.screen, app.orbitYaw, app.waveMesh, th, app.useLight)
+      let dpiScale = max(1.0'f32, float32(sz.drawableW) / max(1.0'f32, float32(sz.logicalW)))
       buildFrameDrawCmds(app.screen, app.input, initTable[string, seq[string]](),
                          app.animator, app.overlays, measure, app.cmds,
-                         float32(sz.logicalW), float32(sz.logicalH), termHosts = app.termHosts)
+                         float32(sz.logicalW), float32(sz.logicalH),
+                         termHosts = app.termHosts, dpiScale = dpiScale)
       var sc3d: seq[tuple[frame: Scene3DFrame, clipRect: Rect]] = @[]
       if app.tab == 3'i32:
         for vp in collectScene3DViewports(app.screen.nodes):

@@ -1,13 +1,13 @@
 ## Phase 3/4/5 text-rendering regression suite: linear-light blending,
 ## fontconfig/env settings, stem-darkening probe (Phases 1-2 live in test_audit_fixes).
 
-import std/[math, os]
+import std/[assertions, math, os, syncio]
 import contracts/[draw_cmd, geometry]
 import backends/[font_config, font_ft_hinter, font_stb, render_software]
 
 const
-  EmbeddedInterRegular = staticRead("../src/vendor/fonts/Inter-Regular.ttf")
-  EmbeddedInterBoldOtf = staticRead("../src/vendor/fonts/Inter-Bold.otf")
+  EmbeddedInterRegular = slurp("../src/vendor/fonts/Inter-Regular.ttf")
+  EmbeddedInterBoldOtf = slurp("../src/vendor/fonts/Inter-Bold.otf")
   InkCol = Color(r: 15'u8, g: 23'u8, b: 42'u8, a: 255'u8)
   PaperCol = Color(r: 255'u8, g: 255'u8, b: 255'u8, a: 255'u8)
 
@@ -75,10 +75,19 @@ proc testFtHinterRepeatedPx() =
   var faceBytes = EmbeddedInterRegular
   let idx = addMemoryFace(h, faceBytes)
   if idx < 0: return
-  var ox1, oy1, bw1, bh1: int32
-  var ox2, oy2, bw2, bh2: int32
+  var ox1 = 0'i32
+  var oy1 = 0'i32
+  var bw1 = 0'i32
+  var bh1 = 0'i32
+  var ox2 = 0'i32
+  var oy2 = 0'i32
+  var bw2 = 0'i32
+  var bh2 = 0'i32
   var px1, px2: seq[uint8] = @[]
-  var bold1, lcd1, bold2, lcd2: bool
+  var bold1 = false
+  var lcd1 = false
+  var bold2 = false
+  var lcd2 = false
   doAssert rasterizeHintedGlyph(h, idx, int32(ord('A')), 20'i32, false,
                                 ox1, oy1, bw1, bh1, px1, bold1, lcd1)
   doAssert bw1 > 0'i32 and bh1 > 0'i32 and px1.len == int(bw1 * bh1)

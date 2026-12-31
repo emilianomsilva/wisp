@@ -13,6 +13,16 @@ when defined(linux) or defined(macosx) or defined(bsd):
   proc execvp(file: cstring; argv: pointer): cint {.importc: "execvp", header: "<unistd.h>".}
   proc ioctl(fd: cint; request: culong; argp: pointer): cint {.importc: "ioctl", header: "<sys/ioctl.h>".}
   proc killpg(pgrp: Pid; sig: cint): cint {.importc: "killpg", header: "<signal.h>".}
+  when defined(osx):
+    proc variadicFcntl(fd: cint; cmd: cint): cint {.varargs, importc: "fcntl", sideEffect.}
+    proc fcntl3(fd: cint; cmd: cint; arg: cint): cint {.inline.} =
+      variadicFcntl(fd, cmd, arg)
+  else:
+    # std/posix.fcntl is `{.varargs.}` with two declared args. `nimony n`
+    # monomorphizes importc stubs by C name, leaving the F_SETFL argument
+    # unbound. One fixed-arity binding covers both calls on non-Apple POSIX.
+    proc fcntl3(fd: cint; cmd: cint; arg: cint): cint {.
+      importc: "fcntl", header: "<fcntl.h>", sideEffect.}
   const SIGHUP: cint = 1
 
   const
@@ -87,8 +97,8 @@ when defined(linux) or defined(macosx) or defined(bsd):
       exitnow(127) # noreturn; execvp only returns on failure
     if master < 0:
       return 0'i32
-    let flags = fcntl(master, F_GETFL)
-    discard fcntl(master, F_SETFL, flags or O_NONBLOCK)
+    let flags = fcntl3(master, F_GETFL, 0'i32)
+    discard fcntl3(master, F_SETFL, flags or O_NONBLOCK)
     inc reg.nextId
     reg.procs[reg.nextId] = PtyProc(fd: master, pid: pid)
     result = reg.nextId

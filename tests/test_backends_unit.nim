@@ -1,14 +1,14 @@
 ## Headless unit tests for src/backends/font_stb.nim and render_gl.intersectRect.
 ## Requires zero GPU or SDL2 window.
 
-import std/[strutils, unicode]
+import std/[assertions, strutils, syncio, unicode]
 import contracts/[events, geometry, nodes, style]
 import backends/[font_stb, gl_shaders, gl_shaders3d, platform_common,
                  platform_sdl, render_gl, render_gl_types, uri_list, visual_math]
 import ./backend_unit_gl_cases
 
 const
-  EmbeddedInterRegular = staticRead("../src/vendor/fonts/Inter-Regular.ttf")
+  EmbeddedInterRegular = slurp("../src/vendor/fonts/Inter-Regular.ttf")
 
 proc testFontStbHeadless() =
   var uploads = 0
@@ -56,6 +56,11 @@ proc testFontStbHeadless() =
     for code in 0x0041'i32 .. 0x007A'i32:
       discard eng.ensureGlyph(code, px, 700'i32, 1.0'f32)
   doAssert clears >= 1, "Expected atlas reset on shelf overflow"
+  doAssert AtlasSize == AtlasBandHeight * AtlasBandCount,
+    "atlas dimensions must contain all configured bands"
+  let dpiGlyph = eng.ensureGlyph(int32(ord('A')), 32.0'f32, 400'i32, 2.0'f32)
+  doAssert dpiGlyph.bmpH >= 50'i32,
+    "2x DPI must rasterize at physical pixel height: " & $dpiGlyph.bmpH
 
 proc testFontMonoMeasurerFallback() =
   ## Mono plumbing (ADR-018): with no mono bytes loaded, mono=true measures

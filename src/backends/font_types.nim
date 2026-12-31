@@ -5,11 +5,24 @@ import std/[hashes, tables]
 import ./[font_cache_types, font_config, font_ft_hinter, font_harfbuzz, font_stb_ffi]
 
 const
-  AtlasSize* = 1024'i32
-  AtlasBandHeight* = 512'i32 ## ADR-016: atlas split into 4 horizontal bands;
-  AtlasBandCount* = 4'i32 ## overflow evicts one band (never a 4 MB full clear)
+  AtlasSize* = 1024'i32 ## grayscale atlas stays at 1 MiB; glyphs use physical pixel sizes
+  AtlasBandHeight* = 512'i32 ## ADR-016: atlas split into reachable horizontal bands;
+  AtlasBandCount* = AtlasSize div AtlasBandHeight ## overflow evicts one 512px band
 
 type
+  LazyFontFallbackGroup* = enum
+    lffArabic
+    lffCjk
+    lffEmoji
+    lffSymbols
+
+  LazyFontFallback* = object
+    family*: string
+    path*: string
+    weight*: int32
+    group*: LazyFontFallbackGroup
+    loaded*: bool
+
   NamedFace* = object
     family*: string
     weight*: int32
@@ -57,6 +70,7 @@ type
     fallbackFtIdx*: seq[int]
     fallbackHbIdx*: seq[int32]
     namedFaces*: seq[NamedFace]
+    lazyFallbacks*: seq[LazyFontFallback]
     primaryFamily*: string
     regFtIdx*, boldFtIdx*, monoFtIdx*: int
     hasBold*: bool

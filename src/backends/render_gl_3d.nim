@@ -181,7 +181,8 @@ proc ensureMsaa(r: Gl3DRenderer; w, h: int32; linearOn: bool): bool =
     r.gl.deleteRenderbuffers(1, addr drbo)
 
 proc renderScene3D*(r: Gl3DRenderer; frame: Scene3DFrame; logicalW, logicalH, drawableW, drawableH: int32;
-                    vpRect: Rect; targetFbo: GlUint = 0'u32; linearOn = false) =
+                    vpRect: Rect; targetFbo: GlUint = 0'u32; linearOn = false;
+                    targetIsMsaa = false) =
   ## Renders a Three.js-style 3D Scene inside vpRect using hardware GL depth testing,
   ## directional shadow mapping, and a 4x MSAA resolve when the FBO is complete.
   ## BE-05/BE-06 render target: integrated callers pass the GlRenderer frame target
@@ -200,7 +201,7 @@ proc renderScene3D*(r: Gl3DRenderer; frame: Scene3DFrame; logicalW, logicalH, dr
   if frame.hasShadow and r.shadowOk:
     r.renderShadowDepth(frame, targetFbo)
 
-  let useMsaa = r.ensureMsaa(int32(gw), int32(gh), linearOn)
+  let useMsaa = if targetIsMsaa: false else: r.ensureMsaa(int32(gw), int32(gh), linearOn)
   if useMsaa:
     r.gl.bindFramebuffer(GlFramebuffer, r.msaaFbo)
     r.gl.enable(GlScissorTest); r.gl.scissor(0, 0, gw, gh)
@@ -257,6 +258,10 @@ proc renderScene3D*(r: Gl3DRenderer; frame: Scene3DFrame; logicalW, logicalH, dr
     r.gl.blitFramebuffer(GlInt(0), GlInt(0), GlInt(gw), GlInt(gh), gx, gy,
                          GlInt(int32(gx) + int32(gw)), GlInt(int32(gy) + int32(gh)),
                          GlColorBufferBit, GlEnum(GlNearest))
+  elif targetIsMsaa:
+    ## Target is already multisampled; content is already in it.
+    ## Just rebind the target FBO for subsequent passes.
+    r.gl.bindFramebuffer(GlFramebuffer, targetFbo)
   r.gl.bindFramebuffer(GlFramebuffer, targetFbo)
   r.gl.viewport(0, 0, drawableW, drawableH)
 
