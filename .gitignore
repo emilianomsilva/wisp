@@ -42,6 +42,9 @@ Thumbs.db
 *.swo
 *~
 
+# AGENTS
+./agents/*
+
 # Lucide companion package build outputs
 /pkgs/wisp-lucide-icons/tests/test_lucide
 /pkgs/wisp-lucide-icons/tools/import_lucide

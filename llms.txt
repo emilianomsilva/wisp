@@ -1,31 +1,171 @@
 # wisp
 
 > Native compiled GUI library for Nimony (Nim 3) 6.0.0+. Retained JSON widget schema for external repo integration.
+> Current release: **v0.1.1** — HiDPI icon crispness (DPI-aware curve flattening + 4× MSAA surface FBO) + font memory optimization.
 
-## Package Info
-- Name: `wisp` (`wisp.nimble`, v0.6.0)
-- Compiler: `nimony >= 6.0.0` (safety profile in `nimony.args`: `--mm:yrc`, `--boundchecks:on`)
-- Paths: `nimony.paths`
+## Quick Facts
+- Package: `wisp` (`wisp.nimble`), MIT license, version `0.1.0`/`0.1.1`
+- Compiler: `nimony >= 6.0.0` (`nimony.args`: `--mm:yrc`, `--boundchecks:on`)
+- Language: Nimony (Nim 3 dialect) — NOT standard Nim 2.x
 
-## Structure
-- `src/wisp.nim` — public umbrella (`contracts` + `core` + `widgets`)
-- `src/contracts/` — pure value types matching `spec/*.json`
-- `src/core/` — headless engine (layout, text, UTF-8, i18n, draw builder, `ir_loader*.nim`)
-- `src/widgets/` — declarative widgets, reconciler, theme, catalog, `ir_hydrate.nim`
-- `src/backends/` — OpenGL, Vulkan, software renderer, Wayland/X11/SDL2/Win32/Cocoa, fonts, PTY, a11y
-- `src/app/` — desktop demo apps
-- `pkgs/wisp-lucide-icons/` — optional 60-icon Lucide companion pack
-- `spec/` — JSON schemas & conformance suites
-- `include/wisp_abi.h` — portable C11 ABI v2 header
+## Nimony 6.0.0+ Coding Rules (MANDATORY)
+These are hard constraints enforced by `nimony check --fullCheck`. Violations fail the build.
 
-## Documentation
-- `docs/ARCHITECTURE.md`
-- `docs/WIDGETS.md`
-- `docs/JSON_SCHEMA.md`
-- `docs/BACKENDS.md`
-- `docs/TESTING.md`
+- **Explicit nilability**: declare `nil T`, `nil pointer`, `nil proc` — no implicit nil defaults.
+- **Explicit errors**: use `{.raises.}` and `ErrorCode`; never `CatchableError` or `.msg`.
+- **Compile-time file reads**: `std/syncio.slurp` (NOT `staticRead`).
+- **I/O**: `std/syncio` for `echo`/`writeFile`/`File`; `std/dirs` + `std/paths.path(...)` for `createDir`/`setCurrentDir`; `std/monotimes.getMonoTime` for timing.
+- **Strings**: `toLowerAscii` and `&` concatenation; NEVER `std/strformat`.
+- **No stubs**: never leave `TODO`s, stubs, or unverified code.
+- **Exhaustive enums**: all `case` statements must cover every variant.
+- **UTF-8 safety**: all text operations must be rune-safe (no byte-level slicing of UTF-8 strings).
+
+## Layer Isolation (STRICT)
+Imports flow downward only. Violating this breaks the architecture.
+
+```
+src/wisp.nim         → umbrella: re-exports contracts + core + widgets ONLY
+src/contracts/       → pure value types (geometry, events, draw_cmd, style, i18n, nodes, etc.)
+                      ZERO OS/GPU/FFI imports — stdlib only
+src/core/            → deterministic headless engine (layout, text, i18n, draw builder, IR loader)
+                      imports contracts/ + pure stdlib
+src/widgets/         → declarative widget engine (Flutter-style API, reconciler, theme)
+                      imports contracts/ + core/ + stdlib
+src/backends/        → ALL OS/GPU/font/FFI code (OpenGL, Vulkan, Wayland, X11, fonts, PTY, a11y)
+                      imports contracts/ + core/ + widgets/ + OS/GPU libs
+src/app/             → runnable desktop applications wiring everything together
+```
+
+**Rule**: `contracts/`, `core/`, and `widgets/` must NEVER import `backends/` or OS-specific modules.
+`wisp.nim` must NEVER re-export `backends/` — downstream headless consumers must not pull in display/GPU libraries.
+
+## Repo Structure
+```
+src/
+  wisp.nim              # Public umbrella (contracts + core + widgets only)
+  contracts/            # 15 pure value-type modules (draw_cmd, events, geometry, style, etc.)
+  core/                 # 63 modules: layout engines, text shaping, IR loader, draw builder,
+                        #   scene2d/3d, terminal grid, physics, animation, i18n, inspector
+  widgets/              # 30+ modules: catalog constructors, flex_layout, reconciler,
+                        #   theme, event_router, gesture_dispatch, terminal_widget, navigator
+  backends/             # OpenGL/Vulkan/software renderers, platform backends (Wayland/X11/SDL2/
+                        #   Win32/Cocoa), font engine (stb/FreeType/HarfBuzz), PTY, a11y, images
+  app/                  # Demo apps: wisp_showcase (flagship), desk, hybrid, studio, vault, pipeline
+
+spec/                   # JSON schemas: IR, DrawCmd, i18n, conformance suites
+tests/                  # 101 test files: conformance, backend unit, font, text, widget tests
+tools/                  # audit/ (layer rules, drift checks), wasm/ (C ABI v2), golden_*.nim
+pkgs/wisp-lucide-icons/ # Optional 60-icon Lucide companion package
+docs/                   # ARCHITECTURE.md, BACKENDS.md, JSON_SCHEMA.md, TESTING.md, WIDGETS.md
+include/wisp_abi.h      # Portable C11 ABI v2 header for embedding/WASM
+```
+
+## Key Entry Points
+| Task | File |
+|------|------|
+| Flagship demo app | `src/app/wisp_showcase.nim` |
+| Main render loop | `src/backends/render_backend.nim` |
+| OpenGL renderer | `src/backends/render_gl.nim` + `render_gl_init.nim` + `render_gl_layer.nim` + `render_gl_3d.nim` |
+| GL types/state | `src/backends/render_gl_types.nim` |
+| Draw command builder | `src/core/draw_builder.nim` + `draw_builder_emit_inc.nim` |
+| Vector/icon rendering | `src/core/icon_draw.nim` + `draw_primitives.nim` |
+| Font engine | `src/backends/font_stb.nim` + `font_system.nim` + `font_faces.nim` + `font_types.nim` |
+| Widget umbrella | `src/widgets/widgets.nim` + `catalog.nim` + `reconciler.nim` |
+| IR/JSON loader | `src/core/ir_loader.nim` + `ir_loader_v2.nim` |
+| Headless smoke test | `tests/test_package_umbrella.nim` |
+
+## Rendering Pipeline (CRITICAL — v0.1.1 changed this)
+
+The GL renderer uses a **two-pass compositing model** with an optional sRGB encode step:
+
+```
+beginFrame → maybeSwitchToDirectSrgb → ensureSurfaceFbo
+  ↓
+2D main pass (dispatchCmds) → 3D scenes (renderScene3D) → 2D overlay pass
+  ↓
+finishFrame → drawEncodeBlit → resolveSurfaceMsaa → encode blit to default FB
+  ↓
+swapBuffers
+```
+
+### Surface FBO & MSAA
+- `surfaceFbo` (`GlFbo`): persistent sRGB texture FBO for linear-space rendering.
+- `surfaceMsaaFbo`/`surfaceMsaaRbo`: 4× multisampled renderbuffer FBO that resolves into `surfaceFbo.tex`.
+- When `encodeFinal` is true, `ensureSurfaceFbo` binds `surfaceMsaaFbo` (if MSAA available) or `surfaceFbo.fbo` (fallback).
+- `resolveSurfaceMsaa` blits MSAA → surface texture before `drawEncodeBlit` reads it.
+- `renderScene3D` receives `targetIsMsaa` flag: when true, it skips its own MSAA and renders directly into the shared MSAA buffer (can't blit into multisampled renderbuffer).
+- `maybeSwitchToDirectSrgb` may disable `encodeFinal` when the default FB supports sRGB — in that case MSAA surface path is bypassed entirely.
+
+### DPI-Aware Geometry
+- `curveSteps(base, scale)` scales flattening density: `max(base, min(base*max(1,s), 128))`.
+- `dpiScale` is `float32` throughout `flattenVectorOp`, `emitIconDrawCmds`, `emitPanelOrButton`, `buildFrameDrawCmds`.
+- Showcase computes `dpiScale = drawableW / logicalW` (HiDPI-aware).
+- Fixed 16/24/32 steps remain the 1× baseline — golden geometry preserved.
+
+### Font Memory (v0.1.1)
+- `registerSystemFonts` defers large script fallback faces (CJK, Arabic, emoji, etc.) until a glyph in their Unicode block is requested.
+- `wispMinimalFonts` define registers only primary + mono faces.
+- Atlas uses 512px horizontal bands (`AtlasBandHeight`) with per-band eviction on overflow.
 
 ## Commands
-- `nimony check --fullCheck src/wisp.nim`
-- `nimony check --fullCheck src/backends/render_backend.nim`
-- `nimony c -r tests/test_package_umbrella.nim`
+
+```bash
+# Typecheck the public umbrella (contracts + core + widgets)
+nimony check --fullCheck src/wisp.nim
+
+# Typecheck the backend layer
+nimony check --fullCheck src/backends/render_backend.nim
+
+# Typecheck a specific app
+nimony check --fullCheck src/app/wisp_showcase.nim
+
+# Run headless smoke test (canonical gate — MUST pass before commit)
+nimony c -r tests/test_package_umbrella.nim
+
+# Run a specific test
+nimony c -r tests/test_font_system.nim
+nimony c -r tests/test_backends_unit.nim
+nimony c -r tests/conformance_v2.nim
+
+# Build and run the flagship demo
+nimony c -r src/app/wisp_showcase.nim
+
+# Nimble task shortcuts (defined in wisp.nimble)
+nimble check_umbrella
+nimble check_backends
+nimble test_umbrella
+```
+
+## Test Landscape
+- `tests/test_package_umbrella.nim` — **canonical gate**: headless import wisp, widget reconciliation, JSON IR parsing, draw command emission.
+- `tests/test_conformance*.nim` — JSON-driven conformance suites backed by `spec/conformance/*.json`.
+- `tests/test_backends_unit.nim` + `tests/backend_unit_gl_cases.nim` — GL backend unit tests (may require display/GPU).
+- `tests/test_font_system.nim`, `tests/test_text_phases.nim` — font/text engine tests.
+- `tests/test_button_icons.nim` — **currently broken** (pre-existing `mock_backends.nim` closure issue, unrelated to v0.1.1).
+- `tests/fixtures/*.ssir.json` — committed JSON screen fixtures.
+- `tests/repo_root_helper.nim` — normalizes CWD to repo root for all tests.
+
+## Documentation
+- `docs/ARCHITECTURE.md` — layer diagram, dependency rules, design principles.
+- `docs/BACKENDS.md` — OpenGL/Vulkan/software renderers, platform backends, font/media/PTY/a11y details.
+- `docs/WIDGETS.md` — declarative widget API, catalog constructors, reconciler, theme, minimal example.
+- `docs/JSON_SCHEMA.md` — IR/DrawCmd/i18n JSON schemas, loader/hydrator workflow.
+- `docs/TESTING.md` — test commands, layout, static quality expectations.
+- `AGENTS.md` — coding rules mirror (same constraints as this file's "Nimony 6.0.0+ Coding Rules").
+
+## Tools
+- `tools/audit/` — layer rule enforcement, drift checks (ABI/WASM/doc guards), enum variant checks.
+- `tools/wasm/` — WASM build pipeline, C ABI v2 (`ABI_V2.md`), hash pins, host integration.
+- `tools/golden_*.nim` — golden file generation/update for conformance tests.
+- `tools/check_size.nim`, `tools/install_smoke.nim`, `tools/so_smoke.nim`, `tools/abi_stress.nim` — build/ABI verification.
+
+## What NOT to Do
+- Do NOT use `staticRead` — use `std/syncio.slurp`.
+- Do NOT use `std/strformat` — use `&` concatenation.
+- Do NOT import `backends/` from `contracts/`, `core/`, or `widgets/`.
+- Do NOT re-export `backends/` from `src/wisp.nim`.
+- Do NOT skip `nimony check --fullCheck` on touched modules.
+- Do NOT commit without running `nimony c -r tests/test_package_umbrella.nim`.
+- Do NOT leave `TODO`s or stub implementations.
+- Do NOT modify `spec/*.json` schemas without updating `ir_loader*.nim` and `ir_hydrate.nim`.
+- Do NOT change `nimony.args` safety profile (`--mm:yrc --boundchecks:on`) without explicit approval.

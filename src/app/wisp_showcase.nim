@@ -66,94 +66,16 @@ type
     wantClose: bool
     popupHost: NativePopupHost
 
-func rgb(r, g, b: uint8; a = 255'u8): Color {.inline.} =
-  Color(r: r, g: g, b: b, a: a)
+const
+  ShowcaseThemesJson = slurp("../../assets/wisp_themes.json")
 
 proc wispDarkTheme(): ThemeData =
-  ## Obsidian Flame palette matching assets/wisp.svg with soft hairline borders.
-  ThemeData(
-    bgApp: rgb(11, 14, 20),
-    bgSurface: rgb(17, 22, 32),
-    bgElevated: rgb(24, 31, 46),
-    border: rgb(35, 45, 63),
-    textMain: rgb(241, 245, 249),
-    textMuted: rgb(139, 155, 180),
-    accent: rgb(234, 88, 12),
-    accentHover: rgb(249, 115, 22),
-    accentActive: rgb(194, 65, 12),
-    accentFg: rgb(253, 186, 116),
-    selectionColor: rgb(249, 115, 22, 75),
-    danger: rgb(239, 68, 68),
-    dangerHover: rgb(248, 113, 113),
-    dangerActive: rgb(185, 28, 28),
-    onAccent: rgb(255, 255, 255),
-    onDanger: rgb(255, 255, 255),
-    onSuccess: rgb(6, 78, 59),
-    onWarning: rgb(69, 26, 3),
-    onInfo: rgb(8, 47, 73),
-    focusRing: rgb(251, 146, 60),
-    fontFamily: "Inter",
-    fontSizeBase: 14.0'f32,
-    fontSizeTitle: 22.0'f32,
-    radiusSm: 6.0'f32,
-    radiusMd: 10.0'f32,
-    radiusLg: 14.0'f32,
-    radiusXl: 18.0'f32,
-    spacingMd: 16.0'f32,
-    surfaceLow: rgb(14, 18, 26),
-    surfaceBase: rgb(17, 22, 32),
-    surfaceHigh: rgb(24, 31, 46),
-    surfaceHighest: rgb(33, 42, 60),
-    success: rgb(16, 185, 129),
-    successHover: rgb(52, 211, 153),
-    warning: rgb(245, 158, 11),
-    warningHover: rgb(251, 191, 36),
-    info: rgb(56, 189, 248),
-    infoHover: rgb(125, 211, 252)
-  )
+  ## Obsidian Flame palette matching assets/wisp.svg — parsed from strict JSON schema.
+  parseThemeFromJson(ShowcaseThemesJson, defaultDarkTheme())
 
 proc wispLightTheme(): ThemeData =
-  ## Porcelain Flame light palette with quiet whisper-thin borders.
-  ThemeData(
-    bgApp: rgb(245, 247, 251),
-    bgSurface: rgb(255, 255, 255),
-    bgElevated: rgb(238, 242, 248),
-    border: rgb(220, 227, 238),
-    textMain: rgb(15, 23, 42),
-    textMuted: rgb(90, 107, 132),
-    accent: rgb(234, 88, 12),
-    accentHover: rgb(249, 115, 22),
-    accentActive: rgb(194, 65, 12),
-    accentFg: rgb(194, 65, 12),
-    selectionColor: rgb(234, 88, 12, 55),
-    danger: rgb(220, 38, 38),
-    dangerHover: rgb(239, 68, 68),
-    dangerActive: rgb(185, 28, 28),
-    onAccent: rgb(255, 255, 255),
-    onDanger: rgb(255, 255, 255),
-    onSuccess: rgb(255, 255, 255),
-    onWarning: rgb(69, 26, 3),
-    onInfo: rgb(255, 255, 255),
-    focusRing: rgb(234, 88, 12),
-    fontFamily: "Inter",
-    fontSizeBase: 14.0'f32,
-    fontSizeTitle: 22.0'f32,
-    radiusSm: 6.0'f32,
-    radiusMd: 10.0'f32,
-    radiusLg: 14.0'f32,
-    radiusXl: 18.0'f32,
-    spacingMd: 16.0'f32,
-    surfaceLow: rgb(248, 250, 253),
-    surfaceBase: rgb(255, 255, 255),
-    surfaceHigh: rgb(238, 242, 248),
-    surfaceHighest: rgb(226, 232, 240),
-    success: rgb(5, 150, 105),
-    successHover: rgb(16, 185, 129),
-    warning: rgb(217, 119, 6),
-    warningHover: rgb(245, 158, 11),
-    info: rgb(2, 132, 199),
-    infoHover: rgb(14, 165, 233)
-  )
+  ## Porcelain Flame light palette — parsed from strict JSON schema.
+  parseThemeFromJson(ShowcaseThemesJson, defaultLightTheme(), useLightKey = true)
 
 proc themeOf(app: WispShowcase): ThemeData =
   if app.useLight: wispLightTheme() else: wispDarkTheme()
@@ -198,18 +120,31 @@ proc iconTile(id, label: string; kind: IconKind; th: ThemeData): Widget =
     ])
   )
 
-proc winCtrlButton(id, glyph: string; danger: bool; th: ThemeData;
-                   onPress: proc () {.closure.}): Widget =
-  var btn = button(
-    id = id, text = glyph,
-    variant = (if danger: bvDanger else: bvGhost),
-    fixedW = 32.0'f32, fixedH = 28.0'f32,
-    theme = th, onPress = onPress
-  )
-  btn.styleNormal.bgColor = (if danger: rgb(0, 0, 0, 0) else: th.bgElevated)
-  btn.styleNormal.borderColor = (if danger: th.border else: th.border)
-  btn.styleNormal.textColor = th.textMuted
+proc winIconSpec(lucideName: string; fallbackKind: IconKind): IconSpec =
+  ## Resolve a Lucide icon by name, falling back to the built-in vector
+  ## approximation when the companion package is absent (wispTiny builds).
+  when not defined(wispTiny):
+    let spec = lucideIconSpec(lucideName)
+    if spec.paths.len > 0:
+      return spec
+  fallbackIconSpec(fallbackKind)
+
+proc winCtrlButton*(id: string; spec: IconSpec; danger: bool; th: ThemeData;
+                     onPress: proc () {.closure.}): Widget =
+  ## Compact vector-icon window control (min / max / close). Uses the
+  ## wkButton + iconOnly path so icons render regardless of font glyph
+  ## coverage — fixes the missing-icon bug in light and dark themes.
+  requireWidgetId(id, "winCtrlButton")
+  var btn = iconButton(id, spec, semanticLabel = id, iconSize = 14.0'f32,
+                       theme = th, onPress = onPress)
+  btn.fixedW = 32.0'f32
+  btn.fixedH = 28.0'f32
+  ## Match the flat caption-button look: subtle elevated bg, thin border,
+  ## muted icon; hover brightens, danger (close) fills red on hover.
+  btn.styleNormal.bgColor = if danger: Color() else: th.bgElevated
+  btn.styleNormal.borderColor = th.border
   btn.styleNormal.borderWidth = 1.0'f32
+  btn.styleNormal.textColor = th.textMuted
   btn.styleNormal.padding = padAll(0.0'f32)
   btn.styleHover.padding = padAll(0.0'f32)
   btn.styleActive.padding = padAll(0.0'f32)
@@ -217,7 +152,7 @@ proc winCtrlButton(id, glyph: string; danger: bool; th: ThemeData;
   if danger:
     btn.styleHover.bgColor = th.danger
     btn.styleHover.borderColor = th.danger
-    btn.styleHover.textColor = rgb(255, 255, 255)
+    btn.styleHover.textColor = Color(r: 255'u8, g: 255'u8, b: 255'u8, a: 255'u8)
   else:
     btn.styleHover.bgColor = th.surfaceHighest
     btn.styleHover.borderColor = th.border
@@ -521,17 +456,19 @@ proc buildTree(app: WispShowcase): Widget {.raises.} =
       ),
       chip(id = "topFps", label = $int(a.fpsSmooth) & " fps", selected = false, theme = th),
       row(id = "winCtrls", gap = 6.0'f32, crossAlign = caaCenter, children = @[
-        winCtrlButton("winMin", "–", false, th, proc () {.closure.} = a.wantMin = true),
-        winCtrlButton("winMax", (if a.isMaximized: "❐" else: "□"), false, th,
+        winCtrlButton("winMin", winIconSpec("minus", ikRemove), false, th,
+                      proc () {.closure.} = a.wantMin = true),
+        winCtrlButton("winMax", winIconSpec((if a.isMaximized: "copy" else: "square"), ikStop), false, th,
                       proc () {.closure.} = a.wantMaxToggle = true),
-        winCtrlButton("winClose", "×", true, th, proc () {.closure.} = a.wantClose = true)
+        winCtrlButton("winClose", winIconSpec("x", ikClose), true, th,
+                      proc () {.closure.} = a.wantClose = true)
       ])
     ])
   )
 
   let content = expanded(
     child = singleChildScroll(
-      id = "contentScroll",
+      id = "contentScroll", theme = th,
       child = padding(
         EdgeInsets(top: 4.0'f32, right: 28.0'f32, bottom: 24.0'f32, left: 28.0'f32),
         column(id = "contentCol", gap = 12.0'f32, children = body)

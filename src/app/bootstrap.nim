@@ -49,7 +49,12 @@ proc applyOsAppearance*(theme: var ThemeData; animator: var AnimatorState;
   if app.hasAccent and app.accentColor.a > 0'u8:
     theme.accent = app.accentColor
   if app.highContrast:
-    theme.border = Color(r: 230'u8, g: 236'u8, b: 245'u8, a: 255'u8)
+    ## Pick a border that contrasts with the surface luminance: bright
+    ## borders on dark themes, dark borders on light themes (WCAG 1.4.11).
+    theme.border = if isLightColor(theme.bgApp):
+                     Color(r: 90'u8, g: 100'u8, b: 120'u8, a: 255'u8)
+                   else:
+                     Color(r: 230'u8, g: 236'u8, b: 245'u8, a: 255'u8)
     theme.textMuted = theme.textMain
   if app.reducedMotion:
     animator.reducedMotion = true
